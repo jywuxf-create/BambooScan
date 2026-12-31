@@ -33,6 +33,7 @@ type
     OneKeyDewarp: Boolean;      // 一键处理：纸张弯曲展平
     OneKeyRemoveBg: Boolean;    // 一键处理：四边去背景
     OneKeyAutoCrop: Boolean;    // 一键处理：按墨迹裁白边
+    PhoneNewDoc: Boolean;       // 手机上传是否新建文档（不追加到当前文档）
   end;
 
   { 设置中心「文档工具箱」里的操作，由主窗口针对当前页执行 }
@@ -88,6 +89,7 @@ begin
   Result.OneKeyDewarp := True;
   Result.OneKeyRemoveBg := True;
   Result.OneKeyAutoCrop := False;
+  Result.PhoneNewDoc := False;
 end;
 
 function LoadAppConfig: TAppConfig;
@@ -123,6 +125,7 @@ begin
     try
       Result.BluetoothDir := Trim(Ini.ReadString('bluetooth', 'Dir', ''));
       Result.BluetoothEnabled := Ini.ReadBool('bluetooth', 'Enabled', Result.BluetoothEnabled);
+      Result.PhoneNewDoc := Ini.ReadBool('input', 'PhoneNewDoc', Result.PhoneNewDoc);
     finally
       Ini.Free;
     end;
@@ -158,6 +161,7 @@ begin
   try
     Ini.WriteString('bluetooth', 'Dir', ACfg.BluetoothDir);
     Ini.WriteBool('bluetooth', 'Enabled', ACfg.BluetoothEnabled);
+    Ini.WriteBool('input', 'PhoneNewDoc', ACfg.PhoneNewDoc);
   finally
     Ini.Free;
   end;
@@ -181,8 +185,12 @@ type
     FLogoAbout: TPaintBox;
     FQrImg: TFPCustomImage;
     FLblCopied: TLabel;
+    FAboutQQ, FAboutEmail: string;
     procedure BuildUI;
     procedure QrBoxPaint(Sender: TObject);
+    procedure QrBoxClick(Sender: TObject);
+    procedure QrPreviewPaint(Sender: TObject);
+    procedure QrPreviewClick(Sender: TObject);
     procedure AboutLogoPaint(Sender: TObject);
     procedure CopyAboutClick(Sender: TObject);
     function MakeToolButton(AParent: TWinControl; X, Y, W, H: Integer;
@@ -274,6 +282,8 @@ begin
   inherited CreateNew(AOwner, Num);
   FCfg := DefaultAppConfig;
   FQrImg := nil;
+  FAboutQQ := AppQQ;
+  FAboutEmail := AppEmail;
 end;
 
 destructor TSettingsForm.Destroy;
@@ -335,6 +345,85 @@ begin
   end;
 end;
 
+procedure TSettingsForm.QrPreviewClick(Sender: TObject);
+var
+  C: TComponent;
+begin
+  C := Sender as TComponent;
+  while (C <> nil) and not (C is TForm) do C := C.Owner;
+  if C is TForm then TForm(C).Close;
+end;
+
+procedure TSettingsForm.QrPreviewPaint(Sender: TObject);
+var
+  B: TPaintBox;
+  R, Dst: TRect;
+  Side, DX, DY, X, Y: Integer;
+  Sc: Double;
+  Bmp: TBitmap;
+  Intf: TLazIntfImage;
+begin
+  B := TPaintBox(Sender);
+  B.Canvas.Brush.Style := bsSolid;
+  B.Canvas.Brush.Color := clWhite;
+  B.Canvas.FillRect(B.ClientRect);
+  if FQrImg = nil then Exit;
+  R := Rect(8, 8, B.Width - 8, B.Height - 8);
+  Side := Min(R.Right - R.Left, R.Bottom - R.Top);
+  if Side <= 0 then Exit;
+  Sc := Min(Side / FQrImg.Width, Side / FQrImg.Height);
+  DX := Max(1, Round(FQrImg.Width * Sc));
+  DY := Max(1, Round(FQrImg.Height * Sc));
+  Dst.Left := R.Left + (R.Right - R.Left - DX) div 2;
+  Dst.Top := R.Top + (R.Bottom - R.Top - DY) div 2;
+  Dst.Right := Dst.Left + DX;
+  Dst.Bottom := Dst.Top + DY;
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(FQrImg.Width, FQrImg.Height);
+    Intf := Bmp.CreateIntfImage;
+    try
+      for Y := 0 to FQrImg.Height - 1 do
+        for X := 0 to FQrImg.Width - 1 do
+          Intf.Colors[X, Y] := FQrImg.Colors[X, Y];
+      Bmp.LoadFromIntfImage(Intf);
+    finally
+      Intf.Free;
+    end;
+    B.Canvas.Brush.Style := bsClear;
+    B.Canvas.StretchDraw(Dst, Bmp);
+  finally
+    Bmp.Free;
+  end;
+end;
+
+procedure TSettingsForm.QrBoxClick(Sender: TObject);
+var
+  Dlg: TForm;
+  PB: TPaintBox;
+begin
+  if FQrImg = nil then Exit;
+  Dlg := TForm.CreateNew(Self);
+  try
+    Dlg.Caption := '赞助二维码（请用另一台手机微信扫码）';
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Position := poMainFormCenter;
+    Dlg.Color := clWhite;
+    Dlg.ClientWidth := 460;
+    Dlg.ClientHeight := 460;
+    Dlg.OnClick := @QrPreviewClick;
+    PB := TPaintBox.Create(Dlg);
+    PB.Parent := Dlg;
+    PB.SetBounds(10, 10, 440, 440);
+    PB.Cursor := crHandPoint;
+    PB.OnPaint := @QrPreviewPaint;
+    PB.OnClick := @QrPreviewClick;
+    Dlg.ShowModal;
+  finally
+    Dlg.Free;
+  end;
+end;
+
 procedure TSettingsForm.AboutLogoPaint(Sender: TObject);
 var
   B: TPaintBox;
@@ -362,8 +451,8 @@ var
   Txt, Tip: string;
 begin
   case TComponent(Sender).Tag of
-    1: begin Txt := AppQQ; Tip := '已复制 QQ 号：'; end;
-    2: begin Txt := AppEmail; Tip := '已复制邮箱：'; end;
+    1: begin Txt := FAboutQQ; Tip := '已复制 QQ 号：'; end;
+    2: begin Txt := FAboutEmail; Tip := '已复制邮箱：'; end;
   else
     Exit;
   end;
@@ -401,7 +490,31 @@ var
   B: TFlatButton;
   S: TTabSheet;
   L: TLabel;
+  Ini: TIniFile;
+  AAuthor, AQQ, AEmail, ASponsorText: string;
 begin
+  AAuthor := AppAuthor;
+  AQQ := AppQQ;
+  AEmail := AppEmail;
+  ASponsorText := '微信扫一扫，感谢您的赞助支持。';
+  if FileExists(SettingsIniPath) then
+  begin
+    Ini := TIniFile.Create(SettingsIniPath);
+    try
+      AAuthor := Trim(Ini.ReadString('about', 'Author', AAuthor));
+      AQQ := Trim(Ini.ReadString('about', 'QQ', AQQ));
+      AEmail := Trim(Ini.ReadString('about', 'Email', AEmail));
+      ASponsorText := Trim(Ini.ReadString('about', 'SponsorText', ASponsorText));
+    finally
+      Ini.Free;
+    end;
+  end;
+  if AAuthor = '' then AAuthor := AppAuthor;
+  if AQQ = '' then AQQ := AppQQ;
+  if AEmail = '' then AEmail := AppEmail;
+  if ASponsorText = '' then ASponsorText := '微信扫一扫，感谢您的赞助支持。';
+  FAboutQQ := AQQ;
+  FAboutEmail := AEmail;
   Caption := '设置中心 — PageStraighten';
   BorderStyle := bsDialog;
   Position := poMainFormCenter;
@@ -521,7 +634,7 @@ begin
   MakeToolButton(G, 142, 24, 120, 30, '旋转 180°', dtRotate180);
   MakeToolButton(G, 270, 24, 120, 30, '前后对比', dtCompare);
   MakeToolButton(G, 398, 24, 120, 30, '重置本页', dtReset);
-  L := MakeLabel(G, 534, 26, 172, 40, '二次校正：对当前结果继续去倾斜 / 展平；批量请用顶栏「一键处理」', False, True);
+  L := MakeLabel(G, 534, 20, 174, 44, '二次校正：继续去倾斜 / 展平；批量用顶栏「一键处理」', False, True);
   L.WordWrap := True;
 
   G := MakeGroup(S, 12, 236, 716, 82, '③ 保存与归档');
@@ -555,14 +668,14 @@ begin
   L := MakeLabel(G, 112, 26, 270, 20, 'v' + AppVersion, True);
   L.Font.Color := UIAccent;
   MakeLabel(G, 16, 60, 88, 20, '作者');
-  MakeLabel(G, 112, 60, 270, 20, AppAuthor, True);
+  MakeLabel(G, 112, 60, 270, 20, AAuthor, True);
   MakeLabel(G, 16, 94, 88, 20, 'QQ');
-  MakeLabel(G, 112, 94, 214, 20, AppQQ, True);
+  MakeLabel(G, 112, 94, 214, 20, AQQ, True);
   B := MakeButton(G, 330, 90, 68, 28, '复制');
   B.Tag := 1;
   B.OnClick := @CopyAboutClick;
   MakeLabel(G, 16, 128, 88, 20, '邮箱');
-  MakeLabel(G, 112, 128, 222, 20, AppEmail, True);
+  MakeLabel(G, 112, 128, 222, 20, AEmail, True);
   B := MakeButton(G, 330, 124, 68, 28, '复制');
   B.Tag := 2;
   B.OnClick := @CopyAboutClick;
@@ -572,11 +685,12 @@ begin
   FQrBox := TPaintBox.Create(G);
   FQrBox.Parent := G;
   FQrBox.SetBounds(47, 26, 182, 182);
+  FQrBox.Cursor := crHandPoint;
   FQrBox.OnPaint := @QrBoxPaint;
+  FQrBox.OnClick := @QrBoxClick;
   L := MakeLabel(G, 12, 218, 250, 20, '扫码赞助 / 联系作者', True);
   L.Alignment := taCenter;
-  L := MakeLabel(G, 16, 244, 244, 64,
-    '微信扫一扫，感谢您的赞助支持。如需更换二维码，可将图片命名为 sponsor_qr.png 放在程序目录后重新打开本页。', False, True);
+  L := MakeLabel(G, 16, 244, 244, 20, ASponsorText, False, True);
   L.WordWrap := True;
 
   FLblCopied := MakeLabel(S, 24, 352, 640, 20, '', False, True);

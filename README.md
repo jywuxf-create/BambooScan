@@ -7,12 +7,12 @@
 - 用 Lazarus 4.8 打开 `Scanner.lpi`，按 F9 运行；
 - 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\Scanner.lpi`；
 - 可执行文件：`lib\x86_64-win64\Scanner.exe`；
-- 程序图标为 `icon.ico`（7 种尺寸 PNG 图标：16/24/32/48/64/128/256）：`ScannerIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `ScannerIcon.res`（`windres -i ScannerIcon.rc -o ScannerIcon.res -O coff --target=pe-x86-64`），再由 `Scanner.lpr` 的 `{$R 'ScannerIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`Scanner.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
+- 程序图标为 `icon.ico`（7 种尺寸 16/24/32/48/64/128/256 的 32 位 BMP/DIB 帧）：LCL 的 `TIcon` 读取 ICO 时，只有宽高字段为 0（256px）的帧才按 PNG 解析，其余尺寸若存为 PNG 会被当作 DIB 读取并弹出 “Bitmap with unknown compression” 启动错误，因此各尺寸帧都保存为 DIB；`ScannerIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `ScannerIcon.res`（`windres -i ScannerIcon.rc -o ScannerIcon.res -O coff --target=pe-x86-64`），再由 `Scanner.lpr` 的 `{$R 'ScannerIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`Scanner.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
 - 单实例运行：`Scanner.lpr` 启动时创建命名互斥体 `Local\PageStraighten_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
 
-PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前已验证 NAPS2 提供的 PDFium 可正常渲染多页 PDF。
+PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前发布包 `release\PageStraighten-v2.1.0-win64\` 与 zip 已附带 x64 `pdfium.dll`（来自 NAPS2，BSD-3-Clause），目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF；加密 PDF 会弹出密码输入框（最多 3 次）。
 
-OCR 依赖本机安装的 Tesseract OCR（默认路径 `C:\Program Files\Tesseract-OCR\tesseract.exe`，需要 `chi_sim` 与 `eng` 语言包）；打印功能使用 Lazarus 的 `Printer4Lazarus` 包（`Scanner.lpi` 已声明，`uses Printers, PrintersDlgs`），在 Windows 上调用系统已安装的打印机驱动。
+OCR 已随发布包内置 Tesseract 5.4（Apache-2.0，`tesseract\tesseract.exe` + 26 个必需 DLL + `tesseract\tessdata\chi_sim.traineddata`、`eng.traineddata`，共约 122 MB）：查找顺序为 exe 同目录 `tesseract.exe` → exe 同目录 `tesseract\tesseract.exe`（发布包位置）→ `C:\Program Files\Tesseract-OCR\` → `C:\Program Files (x86)\Tesseract-OCR\` → `D:\Program Files\Tesseract-OCR\` → PATH，目标机器无需另装 Tesseract 即可使用 OCR；若本机已安装 Tesseract 也可直接使用其语言包。打印功能使用 Lazarus 的 `Printer4Lazarus` 包（`Scanner.lpi` 已声明，`uses Printers, PrintersDlgs`），在 Windows 上调用系统已安装的打印机驱动。
 
 ## 模块划分
 
@@ -31,7 +31,7 @@ OCR 依赖本机安装的 Tesseract OCR（默认路径 `C:\Program Files\Tessera
 | `uBatch.pas` | 多线程批处理：加载 → 并行逐页去倾斜/展平 → 主线程统一写 PNG / 合并 PDF，`Synchronize` 回调进度 |
 | `uPhoneServer.pas` / `mobile\index.html` | 手机/多端扫描联动：内置 HTTP 服务（FPC `winsock2`，默认端口 8790，随主程序启动/停止），提供移动端扫描页面与 `/status`、`/upload` 接口；`LanAddresses` 通过 `iphlpapi.GetIpAddrTable` 枚举网卡并优先返回私有局域网地址（192.168 → 10 → 172.16-31，过滤虚拟网卡/169.254），手机上传的图片保存在 `phone_uploads\`，主程序定时器每 0.8s 取走并自动导入、校正 |
 | `uCamera.pas` | 电脑摄像头拍照窗口：`avicap32` VfW（`capGetDriverDescriptionW` 枚举摄像头、`capCreateCaptureWindowW` 创建预览子窗口、`WM_CAP_DRIVER_CONNECT` 连接、`WM_CAP_FILE_SAVEDIBW` 保存当前帧 BMP），支持摄像头下拉切换、刷新、分辨率设置（驱动「视频格式」对话框）、连续「拍照并导入工作台」；无摄像头或驱动连接失败时给出清晰提示 |
-| `uOCR.pas` | OCR 智能整理：调用本机 Tesseract（`C:\Program Files\Tesseract-OCR\tesseract.exe`，`chi_sim+eng`）输出 TSV；对同一页同时尝试 psm 6（整块）与 psm 3（自动分栏）并按置信度加权得分选优；`ParseTsv` 过滤噪声词；`BuildTable` 按词纵向中心聚类还原表格行、按横向间距拆分单元格；`AnalyzeOcrText` 判定文档类型（合同 / 发票 / 证明 / 证件 / 其他）并提取合同号 / 发票号；`ExportTableXlsx` / `ExportTableDocx` 用 `zipper` 生成 `.xlsx`（inlineStr）与 `.docx`（`<w:tbl>` 表格） |
+| `uOCR.pas` | OCR 智能整理：查找并调用 Tesseract（优先 exe 同目录 `tesseract.exe`，其次 exe 同目录 `tesseract\tesseract.exe`（发布包内置 Tesseract 5.4 + `chi_sim`/`eng`），再回退 `C:\Program Files\Tesseract-OCR\tesseract.exe` 与 PATH；传入 `-l chi_sim+eng --psm <6|3> --tessdata-dir <tessdata> tsv`）输出 TSV；对同一页同时尝试 psm 6（整块）与 psm 3（自动分栏）并按置信度加权得分选优；`ParseTsv` 过滤噪声词；`BuildTable` 按词纵向中心聚类还原表格行、按横向间距拆分单元格；`AnalyzeOcrText` 判定文档类型（合同 / 发票 / 证明 / 证件 / 其他）并提取合同号 / 发票号；`ExportTableXlsx` / `ExportTableDocx` 用 `zipper` 生成 `.xlsx`（inlineStr）与 `.docx`（`<w:tbl>` 表格） |
 | `uDocEdit.pas` | 页面编辑：`AddTextMark` 在页面图像上直接绘制纯文字批注（多行、字号、位置右下/左下/右上/左上/居中、黑/红/蓝/绿/橙，白色细描边 + 正文，不画便签框）；`AddSealMark` 绘制电子红章（双圆环 + 五角星 + 单位名称 + 印章文字，可设大小百分比与位置）；`EditPageMarks` 交互式「图形 / 划线标注」编辑器（像图片编辑一样在页面上任意位置放文字、拖画直线/箭头/矩形/椭圆/自由线，可选颜色/字号/线宽，支持撤销/清空）；`PromptTextMark` / `PromptSealMark` 为对应设置对话框；`GenerateTextSealPng` 生成 640×640 白底红色文字印章 PNG（供「加盖公章」→「生成文字印章…」使用） |
 | `uSeal.pas` | PDFQFZ 风格公章与手工签字：`TStampOptions`（图片路径、尺寸 mm、旋转角度、不透明度、白色背景自动透明、随机参数 ±2%/±2°、每页范围、自定义页码、中心位置、骑缝类型/边沿/百分比/最大分割数）；`TStampRaster` 栅格（加载 PNG/JPG/BMP/TIF/GIF、白底去底并裁透明边、双线性缩放与旋转、90° 旋转）；`TStampForm` 对话框（公章「加盖公章（PDFQFZ 风格：公章 / 骑缝章）」，签字「手工签字（手写签名 / 导入签字图片）」，右侧实时页面预览、单击定位、横向/纵向百分数输入与「定位」按钮、坐标点（px）实时显示、上一页/下一页、严格校验、`seal.ini` 持久化）；**骑缝分割**：首片占印章宽 1/3、其余片均分剩余 2/3，按页数均分组（组数 = ceil(页数/最大分割数)），每页取对应切片，左/右/上/下边沿按位置百分比定位，上/下边旋转 90°；单页文档自动跳过；`RenderPageWithStamp` 按不透明度与白底透明把公章/切片合成到矫正页；`RunSignaturePad` 手写签名板（鼠标多笔、黑/蓝、细/中/粗、撤销/清空，保存 2 倍分辨率 PNG 到 `signatures\sign_yyyymmdd_hhnnss_zzz.png`）；**签字日期**：`SignDateEnabled/SignDateText` 控制是否在签名下方合成日期文字，`ComposeSignatureDate` 按签字尺寸自适应字号与间距、取签字笔迹主色（黑/蓝笔自动匹配）绘制抗锯齿日期文字并保持透明；配合 `GenerateTextSealPng` 保存 `stamps\seal_gen_*.png` |
 | `uSettings.pas` | 设置中心与配置持久化：`TAppConfig`（默认输出目录、归档库位置、批量线程/合并 PDF、默认校正方式 `CorrectionMode`、默认摄像头设备、摄像头拍照目录、蓝牙自动接收开关与目录、一键处理方式 6 个开关），读写程序目录 `settings.ini` 与 `input.ini`；软件信息常量 `AppName / AppVersion(2.1.0) / AppAuthor(日尧) / AppQQ(32803929) / AppEmail(32802929@qq.com)`；`ShowSettingsCenter` 为「设置中心」模态窗口（五页签：保存与批量 / 摄像头与蓝牙 / 一键处理方式 / 文档工具箱 / 关于），其中「文档工具箱」通过 `TDocToolEvent` 回调主窗口对当前页执行原右侧面板的校正、画布纠错、保存归档、OCR/批注/图形划线/公章/手工签字操作（④ 组按钮为 OCR识别 / 文字批注 / 图形划线 / 加盖公章 / 手工签字，`dtSeal` / `dtSign` 分别打开公章、签字对话框）；「关于」页显示软件版本、作者、QQ、邮箱、一键复制按钮与赞助二维码（`TPaintBox` 自绘，优先读取 exe 同目录 `sponsor_qr.png / sponsor_qr.jpg`，否则显示内置二维码） |
@@ -87,7 +87,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 这是一套面向「文档处理中心」的附加能力，入口为工作台画布顶部的 5 个彩色图标按钮（OCR识别 / 文字批注 / 图形划线 / 加盖公章 / 手工签字）、工作台弹窗顶部单行工具条、「设置中心 → 文档工具箱」以及顶栏「打印」：
 
 1. **OCR 识别 / 智能整理**（`uOCR.pas`）：
-   - 依赖本机已安装 Tesseract OCR（默认查找 `C:\Program Files\Tesseract-OCR\tesseract.exe`，需 `chi_sim` 与 `eng` 语言包）；对当前页（优先使用已校正页）识别，同一页分别以 psm 6（整块）和 psm 3（自动分栏）识别并按 `Conf≥50` 词的 `置信度×字数` 加权总分择优，兼顾合同表格行与发票分栏版式。
+   - 发布包已内置 Tesseract 5.4 与 `chi_sim`/`eng` 语言包（`tesseract\` 子目录），开箱即用；若本机已安装 Tesseract（默认 `C:\Program Files\Tesseract-OCR\tesseract.exe`）也会自动回退使用。对当前页（优先使用已校正页）识别，同一页分别以 psm 6（整块）和 psm 3（自动分栏）识别并按 `Conf≥50` 词的 `置信度×字数` 加权总分择优，兼顾合同表格行与发票分栏版式。
    - 识别结果窗口为 720×580 非模态对话框：显示文档类型判定（合同 / 发票 / 证明 / 证件 / 其他）、合同号或发票号（如 `JDgW20261217-1`、`26322000007016408941`）、识别摘要、还原后的表格预览（行×列，如 38 行×10 列）与原始识别文本。
    - 结果窗口操作：「以合同号保存并归档」自动切到归档对话框并预填标题（合同号）与分类；「导出表格为 Excel…」「导出表格为 Word…」生成真实 `.xlsx`（`inlineStr`，可直接用 Excel/WPS 打开）与 `.docx`（`<w:tbl>` 表格）到默认输出目录，默认文件名 `<合同号>_OCR表格.xlsx/.docx`。
    - **保存前自动 OCR 与确认文件名**：直接点顶栏「保存并归档」或工具箱「一键校正并归档」时，若尚未在当前页做过 OCR，会先自动对当前页（优先使用已校正页）识别一次；随后弹出的「保存并归档」对话框会在分类下方以绿色文字显示识别结果（如「OCR 已识别（第 1 页）：文档类型：合同　｜　合同号/编号：HT2026123001」「内容摘录：采购合同 合同编号:HT2026…」「已据此预填标题与分类，可直接改成你想要的文件名。」），并据此把标题预填为合同号/编号（未识别到合同号时保留默认文件名）、把分类预填为识别出的文档类型；标题与分类在归档前均可自由修改，归档 PDF 与归档库条目按修改后的标题保存。若当前页没有文字、OCR 失败或页面无图像，对话框会显示对应提示并保留默认文件名供手动填写，不会因此中断归档。
@@ -230,7 +230,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - 电脑摄像头基于 Windows VfW（`avicap32`），个别新式摄像头/驱动可能不支持 VfW 连接，此时可在手机上用局域网拍照上传替代；部分驱动首次连接弹出的系统「视频源」窗口需手动确认一次。
 - 蓝牙接收走 Windows 系统蓝牙文件接收（OBEX）默认保存目录监视；若手机的蓝牙发送或电脑的接收程序把文件存到其他位置，请点「多端输入 → 选择文件夹…」指向实际目录。
 - 多线程批处理的最大并行数为页数，结果先缓存在内存再统一导出，超大页数文档需留意内存占用。
-- OCR 依赖本机安装 Tesseract 5.x（及 `chi_sim`/`eng` 语言包）；未安装或扫描字迹模糊、严重倾斜时识别准确率会下降，可先「一键校正」再识别；合同号提取基于关键词邻近的字母数字串，若合同编号格式特殊可能需在归档对话框手动修改标题。
+- OCR 为随包内置的 Tesseract 5.4（`tesseract\` 目录，含 `chi_sim`/`eng` 语言包），无需另装；若删除该目录则回退查找本机安装的 Tesseract 5.x。扫描字迹模糊、严重倾斜时识别准确率会下降，可先「一键校正」再识别；合同号提取基于关键词邻近的字母数字串，若合同编号格式特殊可能需在归档对话框手动修改标题。
 - 批注与印章是直接绘制到页面图像上的文字/图形（与扫描图像一起保存为图片型 PDF），不是 PDF 可选文本图层，因此不能再用 PDF 阅读器删除或编辑，需在重新处理原图后再添加。
 - 打印依赖系统已安装打印机驱动或虚拟 PDF 打印机（如 Microsoft Print to PDF / XPS）；本机无打印机时打印对话框可能无法列出设备。
 - 发票 / 票据合并打印按 A4 纵向输出，多页 PDF 会按页拆成多张独立发票参与排版；纸张固定为 A4（按打印机页面比例映射），每页自动排版最多 9 张；「另存 PDF」为图像型 PDF（200 DPI，不可检索文字）；归档所选发票只归档到「发票」分类，标题取文件名（不含扩展名）。
@@ -249,6 +249,19 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 - **赞助二维码改用微信收款码**：`uSponsorQr.pas` 内置二维码替换为作者微信收款码（605×605，`sponsor_qr.png`），中心头像换成 PageStraighten 软件图标（`icon.ico` 256px 帧，白底居中，按原头像区域替换以保持可扫）；「关于」页提示文案更新为「微信扫一扫，感谢您的赞助支持」。
 
+## 发布版增强（2026-12-31）
+
+- **PDFium 随包分发**：`release\PageStraighten-v2.1.0-win64\pdfium.dll`（x64，BSD-3-Clause，取自 NAPS2）已包含在发布目录与 zip 中，程序优先加载 exe 同目录的 pdfium.dll，目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF。
+- **加密 PDF 支持**：`uPdfium.pas` / `uLoaders.pas` 通过 `FPDF_GetLastError` 区分密码错误与文件损坏，打开加密 PDF 时弹出密码输入框（最多 3 次尝试）；损坏文件提示「文件已损坏或格式不受支持」。
+- **保存并归档不再阻塞**：点击后直接弹出对话框，标题默认取文件名、分类自动建议；原自动同步 OCR 改为对话框内「OCR 智能识别」按钮按需执行，大文档不再等待 OCR。
+- **手机上传令牌校验**：`uPhoneServer.pas` 每次启动生成随机令牌并注入 `mobile\index.html`，`POST /upload` 必须携带 `token`，缺失或错误返回 403，避免局域网中的其他页面随意上传。
+- **多端输入新建文档选项**：多端输入窗口新增「手机上传的图片作为新文档导入（不追加到当前文档）」复选框，状态写入 `input.ini` 的 `[input] PhoneNewDoc`；勾选后当前已有文档时上传前会弹确认（清空新建 / 追加当前 / 暂不导入）。
+- **关于页可配置**：`settings.ini` 支持 `[about]` 字段 `Author`、`QQ`、`Email`、`SponsorText`（默认仍为原作者信息）；点击关于页二维码可弹出 440px 放大预览；外部 `sponsor_qr.png` / `.jpg` 替换机制不变。
+- **启动与错误体验**：命令行传入的文档延迟到主窗口显示后打开；不存在的文件给出「文件不存在」提示；打开失败与未处理异常写入程序目录 `PageStraighten.log`。
+- **界面修复**：修复设置中心「文档工具箱」②「二次校正」说明文字超出分组被截断；保存并归档对话框「归档位置」字号缩小，避免长路径被截断。
+- **OCR 引擎随包内置**：`release\PageStraighten-v2.1.0-win64\tesseract\` 内置 Tesseract 5.4（`tesseract.exe` + 26 个必需 DLL + `tessdata\chi_sim.traineddata`、`eng.traineddata`、`configs` 等，约 122 MB，已剔除培训工具 exe、文档与 ICU 等 25 个未使用 DLL），`FindTesseract` 直接命中 exe 同目录 `tesseract\tesseract.exe` 并使用其 `tessdata`；`RunTesseract` 将 `--tessdata-dir` 移到输出配置 `tsv` 之前，消除「read_params_file: Can't open --tessdata-dir」告警。目标机器无需安装 Tesseract。
+- **验证**：`lib\x86_64-win64\Scanner.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
+
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
@@ -263,5 +276,5 @@ uExporter（逐页 PNG，或合并为多页 PDF）
   git push -u origin main
   ```
 
-- 发布 Release：在仓库「发行版 / Releases」新建标签 `v2.1.0`，上传 `release\PageStraighten-v2.1.0-win64.zip`（含 `Scanner.exe` 与 `mobile\index.html`）。
-- 运行环境：Windows 64 位；PDF 需要 `pdfium.dll`（放在 exe 同目录，或安装 NAPS2 / PDFgear）；OCR 需要本机安装 Tesseract 5.x 及 `chi_sim`、`eng` 语言包。
+- 发布 Release：在仓库「发行版 / Releases」新建标签 `v2.1.0`，上传 `release\PageStraighten-v2.1.0-win64.zip`（含 `Scanner.exe`、`pdfium.dll`、`tesseract\` 内置 OCR 与 `mobile\index.html`）。
+- 运行环境：Windows 64 位；PDF 与 OCR 开箱即用（zip 已附 `pdfium.dll` 与 `tesseract\` 内置引擎）；也可改用本机安装的 PDFium（NAPS2 / PDFgear）或 Tesseract 5.x（`chi_sim`、`eng` 语言包）。

@@ -17,6 +17,9 @@ function LoadImageFile(const AFileName: string; out AImage: TFPCustomImage;
 { 统一入口：PDF 文件 / 单张图片 / 图片文件夹 -> TScanDocument }
 function LoadDocument(const APath: string; ADoc: TScanDocument;
   out AError: string): Boolean;
+{ 支持加密 PDF：ANeedPassword 表示需要（或需要重新输入）密码 }
+function LoadDocumentEx(const APath, APassword: string; ADoc: TScanDocument;
+  out AError: string; out ANeedPassword: Boolean): Boolean;
 
 implementation
 
@@ -97,11 +100,20 @@ end;
 function LoadDocument(const APath: string; ADoc: TScanDocument;
   out AError: string): Boolean;
 var
+  NeedPwd: Boolean;
+begin
+  Result := LoadDocumentEx(APath, '', ADoc, AError, NeedPwd);
+end;
+
+function LoadDocumentEx(const APath, APassword: string; ADoc: TScanDocument;
+  out AError: string; out ANeedPassword: Boolean): Boolean;
+var
   SR: TSearchRec;
   Files: TStringList;
   I: Integer;
 begin
   AError := '';
+  ANeedPassword := False;
   ADoc.Clear;
   if DirectoryExists(APath) then
   begin
@@ -136,7 +148,7 @@ begin
   begin
     if SameText(ExtractFileExt(APath), '.pdf') then
     begin
-      Result := LoadPdfDocument(APath, ADoc, AError);
+      Result := LoadPdfDocumentEx(APath, APassword, ADoc, AError, ANeedPassword);
       if Result then
       begin
         ADoc.Kind := dkPdf;

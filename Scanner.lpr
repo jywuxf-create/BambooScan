@@ -3,7 +3,7 @@ program Scanner;
 {$mode objfpc}{$H+}
 
 uses
-  Interfaces, Forms, uMainForm
+  Interfaces, Forms, Classes, uMainForm
   {$IFDEF MSWINDOWS}, Windows, SysUtils{$ENDIF}
   ;
 
@@ -58,6 +58,8 @@ begin
   Result := True;
 end;
 {$ENDIF}
+
+{ 日志与未处理异常由 TMainForm 绑定 Application.OnException 记录 }
 
 begin
   {$IFDEF MSWINDOWS}

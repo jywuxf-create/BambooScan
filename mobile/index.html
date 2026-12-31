@@ -450,7 +450,8 @@
     $('uploadMsg').textContent = '';
     try {
       var name = 'phone_' + Date.now() + '.jpg';
-      var resp = await fetch('/upload?name=' + encodeURIComponent(name), {
+      var resp = await fetch('/upload?name=' + encodeURIComponent(name) +
+        '&token=' + encodeURIComponent('__PHONE_TOKEN__'), {
         method: 'POST',
         headers: { 'Content-Type': 'image/jpeg' },
         body: processedBlob

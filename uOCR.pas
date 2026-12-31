@@ -202,12 +202,12 @@ begin
       Params.Add('chi_sim+eng');
       Params.Add('--psm');
       Params.Add(APsm);
-      Params.Add('tsv');
       if ATessData <> '' then
       begin
         Params.Add('--tessdata-dir');
         Params.Add(ATessData);
       end;
+      Params.Add('tsv');
       for I := 0 to Params.Count - 1 do
         Proc.Parameters.Add(Params[I]);
       Proc.Options := [poWaitOnExit, poNoConsole];

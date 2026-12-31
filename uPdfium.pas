@@ -8,11 +8,16 @@ uses
   SysUtils, fpimage, uPageModel;
 
 { PDF 渲染后端：动态加载 pdfium.dll，把多页 PDF 渲染为 TFPMemoryImage。
-  查找顺序：exe 同目录 -> D:\Program Files\PDFgear\pdfium.dll -> PATH }
+  查找顺序：exe 同目录 -> NAPS2 -> PDFgear -> PATH }
+const
+  FPDF_ERR_PASSWORD = 4;
 
 function IsPdfiumAvailable: Boolean;
 function LoadPdfDocument(const AFileName: string; ADoc: TScanDocument;
   out AError: string; ARenderDpi: Double = 200): Boolean;
+{ 支持加密 PDF：密码为空时若检测到需要密码，ANeedPassword 返回 True }
+function LoadPdfDocumentEx(const AFileName, APassword: string; ADoc: TScanDocument;
+  out AError: string; out ANeedPassword: Boolean; ARenderDpi: Double = 200): Boolean;
 
 implementation
 
@@ -37,6 +42,7 @@ type
   TFPDF_InitLibraryWithConfig = procedure(Config: Pointer); stdcall;
   TFPDF_DestroyLibrary = procedure; stdcall;
   TFPDF_LoadDocument = function(Path, Password: PAnsiChar): Pointer; stdcall;
+  TFPDF_GetLastError = function: LongWord; stdcall;
   TFPDF_CloseDocument = procedure(Doc: Pointer); stdcall;
   TFPDF_GetPageCount = function(Doc: Pointer): Integer; stdcall;
   TFPDF_LoadPage = function(Doc: Pointer; Index: Integer): Pointer; stdcall;
@@ -61,6 +67,7 @@ var
   fpInitWithConfig: TFPDF_InitLibraryWithConfig = nil;
   fpDestroyLibrary: TFPDF_DestroyLibrary = nil;
   fpLoadDocument: TFPDF_LoadDocument = nil;
+  fpGetLastError: TFPDF_GetLastError = nil;
   fpCloseDocument: TFPDF_CloseDocument = nil;
   fpGetPageCount: TFPDF_GetPageCount = nil;
   fpLoadPage: TFPDF_LoadPage = nil;
@@ -98,6 +105,7 @@ begin
   fpInitWithConfig := TFPDF_InitLibraryWithConfig(GetProcAddress(FLib, 'FPDF_InitLibraryWithConfig'));
   fpDestroyLibrary := TFPDF_DestroyLibrary(GetProcAddress(FLib, 'FPDF_DestroyLibrary'));
   fpLoadDocument := TFPDF_LoadDocument(GetProcAddress(FLib, 'FPDF_LoadDocument'));
+  fpGetLastError := TFPDF_GetLastError(GetProcAddress(FLib, 'FPDF_GetLastError'));
   fpCloseDocument := TFPDF_CloseDocument(GetProcAddress(FLib, 'FPDF_CloseDocument'));
   fpGetPageCount := TFPDF_GetPageCount(GetProcAddress(FLib, 'FPDF_GetPageCount'));
   fpLoadPage := TFPDF_LoadPage(GetProcAddress(FLib, 'FPDF_LoadPage'));
@@ -154,6 +162,14 @@ end;
 function LoadPdfDocument(const AFileName: string; ADoc: TScanDocument;
   out AError: string; ARenderDpi: Double): Boolean;
 var
+  NeedPwd: Boolean;
+begin
+  Result := LoadPdfDocumentEx(AFileName, '', ADoc, AError, NeedPwd, ARenderDpi);
+end;
+
+function LoadPdfDocumentEx(const AFileName, APassword: string; ADoc: TScanDocument;
+  out AError: string; out ANeedPassword: Boolean; ARenderDpi: Double): Boolean;
+var
   Doc, Page, Bmp: Pointer;
   OldMask: TFPUExceptionMask;
   Count, I, W, H, Stride, Row, Col: Integer;
@@ -161,21 +177,38 @@ var
   Buf, P: PByte;
   Img: TFPMemoryImage;
   NewPage: TScanPage;
+  PwdPtr: PAnsiChar;
+  EncPwd: AnsiString;
+  LastErr: LongWord;
 begin
   AError := '';
+  ANeedPassword := False;
   if not EnsurePdfium then
   begin
     AError := '未找到可用的 pdfium.dll（请放到 exe 同目录）';
     Exit(False);
   end;
+  EncPwd := UTF8Encode(APassword);
+  if Length(EncPwd) > 0 then PwdPtr := PAnsiChar(EncPwd) else PwdPtr := nil;
   // PDFium 内部使用未屏蔽的浮点运算，屏蔽 FPC 默认开启的 FPU 异常
   OldMask := SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide,
                                exOverflow, exUnderflow, exPrecision]);
-  Doc := fpLoadDocument(PAnsiChar(UTF8Encode(AFileName)), nil);
+  Doc := fpLoadDocument(PAnsiChar(UTF8Encode(AFileName)), PwdPtr);
   if Doc = nil then
   begin
+    LastErr := 0;
+    if Assigned(fpGetLastError) then LastErr := fpGetLastError();
     SetExceptionMask(OldMask);
-    AError := 'PDF 打开失败（文件损坏或需要密码）';
+    if LastErr = FPDF_ERR_PASSWORD then
+    begin
+      ANeedPassword := True;
+      if APassword = '' then
+        AError := 'PDF 已加密，需要输入打开密码'
+      else
+        AError := 'PDF 打开密码错误';
+    end
+    else
+      AError := 'PDF 打开失败（文件已损坏或格式不受支持）';
     Exit(False);
   end;
   try

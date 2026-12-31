@@ -223,6 +223,7 @@ type
     FInputDlgCamBtn: TFlatButton;
     FInputDlgBtPath: TEdit;
     FInputDlgBtStatus: TLabel;
+    FInputDlgChkNewDoc: TCheckBox;
     FBtTimer: TTimer;
     FBtDir: string;
     FBtDone: TStringList;
@@ -234,6 +235,9 @@ type
     FLastOcrSummary: string;
     FLastOcrTable: TSimpleTable;
     FOcrDlg: TForm;
+    FArcDlgEdtTitle: TEdit;
+    FArcDlgCmbCat: TComboBox;
+    FArcDlgLblInfo: TLabel;
     procedure AutoRotateDoc(ADoc: TScanDocument);
     procedure RefreshPageList;
     procedure RebuildPreview;
@@ -274,10 +278,20 @@ type
     function ArchiveCardRect(AIndex, ACols: Integer): TRect;
     function ArchiveCardAt(X, Y: Integer): Integer;
     procedure OpenPaths(APaths: TStrings);
+    procedure AutoOpenCommandLine(AData: PtrInt);
+    function LoadWithPassword(const APath: string; ADoc: TScanDocument;
+      out AErr: string): Boolean;
+    procedure OcrSuggestForArchive(out ATitle, ACat, AInfo: string);
+    procedure PhoneNewDocClick(Sender: TObject);
+    procedure HandleUnhandledException(Sender: TObject; E: Exception);
     procedure OpenArchivedDoc(AIndex: Integer);
     function DefaultDocTitle: string;
     function AutoFixPage(AP: TScanPage; const ABase: TCorrectionSettings;
       out ASag: Double): Boolean;
+    function AskArchiveInfo(const ARoot, ADefaultTitle,
+      ADefaultCat: string; const ACats: TStringArray;
+      out ATitle, ACat: string; const AOcrInfo: string): Boolean;
+    procedure ArchiveOcrBtnClick(Sender: TObject);
     procedure DoSaveArchive;
     function FindPhonePageFile: string;
     procedure EnsurePhoneDialog;
@@ -361,6 +375,26 @@ const
   CardH = 246;
   CardGap = 16;
   CardPad = 2;
+
+procedure AppendAppLog(const AText: string);
+var
+  FS: TFileStream;
+  Line: string;
+begin
+  try
+    Line := FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + ' ' + AText + LineEnding;
+    FS := TFileStream.Create(IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+      'PageStraighten.log', fmOpenWrite or fmCreate);
+    try
+      FS.Seek(0, soEnd);
+      if Length(Line) > 0 then FS.WriteBuffer(Line[1], Length(Line));
+    finally
+      FS.Free;
+    end;
+  except
+    { 日志失败不影响主流程 }
+  end;
+end;
 
 function DefaultBluetoothDir: string; forward;
 
@@ -952,41 +986,29 @@ begin
   if Length(Result) > AMax then Result := Copy(Result, 1, AMax) + '…';
 end;
 
-{ 弹出“保存并归档”对话框：标题 + 目标分类（可输入新分类） }
-function AskArchiveInfo(AOwner: TComponent; const ARoot, ADefaultTitle,
+{ 弹出“保存并归档”对话框：标题 + 目标分类（可输入新分类）；OCR 识别为可选按钮，不阻塞打开 }
+function TMainForm.AskArchiveInfo(const ARoot, ADefaultTitle,
   ADefaultCat: string; const ACats: TStringArray;
-  out ATitle, ACat: string; const AOcrInfo: string = ''): Boolean;
+  out ATitle, ACat: string; const AOcrInfo: string): Boolean;
 var
   Dlg: TForm;
   LblTitle, LblCat, LblRoot, LblInfo: TLabel;
   EdtTitle: TEdit;
   CmbCat: TComboBox;
-  BtnOk, BtnCancel: TFlatButton;
-  I, RootY, BtnY, ClientH: Integer;
+  BtnOk, BtnCancel, BtnOcr: TFlatButton;
+  I: Integer;
 begin
   Result := False;
   ATitle := '';
   ACat := '';
-  if AOcrInfo <> '' then
-  begin
-    RootY := 236;
-    BtnY := 278;
-    ClientH := 326;
-  end
-  else
-  begin
-    RootY := 138;
-    BtnY := 188;
-    ClientH := 240;
-  end;
-  Dlg := TForm.CreateNew(AOwner);
+  Dlg := TForm.CreateNew(Self);
   try
-    if AOwner is TForm then Dlg.Font.Assign(TForm(AOwner).Font);
+    Dlg.Font.Assign(Font);
     Dlg.Caption := '保存并归档';
     Dlg.BorderStyle := bsDialog;
     Dlg.Position := poOwnerFormCenter;
     Dlg.ClientWidth := 448;
-    Dlg.ClientHeight := ClientH;
+    Dlg.ClientHeight := 292;
 
     LblTitle := TLabel.Create(Dlg);
     LblTitle.Parent := Dlg;
@@ -1010,43 +1032,117 @@ begin
     for I := 0 to High(ACats) do CmbCat.Items.Add(ACats[I]);
     CmbCat.Text := ADefaultCat;
 
-    if AOcrInfo <> '' then
-    begin
-      LblInfo := TLabel.Create(Dlg);
-      LblInfo.Parent := Dlg;
-      LblInfo.SetBounds(20, 140, 408, 84);
-      LblInfo.AutoSize := False;
-      LblInfo.WordWrap := True;
-      LblInfo.Font.Color := RGBToColor(28, 110, 70);
-      LblInfo.Caption := AOcrInfo;
-    end;
+    LblInfo := TLabel.Create(Dlg);
+    LblInfo.Parent := Dlg;
+    LblInfo.SetBounds(20, 138, 408, 56);
+    LblInfo.AutoSize := False;
+    LblInfo.WordWrap := True;
+    LblInfo.Font.Color := RGBToColor(28, 110, 70);
+    LblInfo.Caption := AOcrInfo;
 
-    LblRoot := TLabel.Create(Dlg);
-    LblRoot.Parent := Dlg;
-    LblRoot.SetBounds(20, RootY, 408, 32);
-    LblRoot.AutoSize := False;
-    LblRoot.WordWrap := True;
-    LblRoot.Font.Color := ColMuted;
-    LblRoot.Caption := '归档位置：' + IncludeTrailingPathDelimiter(ARoot);
+    BtnOcr := NewDlgButton(Dlg, Dlg, 20, 204, 132, 32, 'OCR 智能识别');
+    FArcDlgEdtTitle := EdtTitle;
+    FArcDlgCmbCat := CmbCat;
+    FArcDlgLblInfo := LblInfo;
+    BtnOcr.OnClick := @ArchiveOcrBtnClick;
 
-    BtnOk := NewDlgButton(Dlg, Dlg, 256, BtnY, 84, 32, '归档', True);
+    BtnOk := NewDlgButton(Dlg, Dlg, 256, 204, 84, 32, '归档', True);
     BtnOk.Default := True;
     BtnOk.ModalResult := mrOk;
 
-    BtnCancel := NewDlgButton(Dlg, Dlg, 348, BtnY, 80, 32, '取消');
+    BtnCancel := NewDlgButton(Dlg, Dlg, 348, 204, 80, 32, '取消');
     BtnCancel.Cancel := True;
     BtnCancel.ModalResult := mrCancel;
 
-    Dlg.ActiveControl := EdtTitle;
-    Dlg.ShowModal;
-    if Dlg.ModalResult <> mrOk then Exit;
-    ATitle := Trim(EdtTitle.Text);
-    if ATitle = '' then ATitle := ADefaultTitle;
-    ACat := SanitizeCategoryName(CmbCat.Text);
-    Result := True;
+    LblRoot := TLabel.Create(Dlg);
+    LblRoot.Parent := Dlg;
+    LblRoot.SetBounds(20, 246, 408, 32);
+    LblRoot.AutoSize := False;
+    LblRoot.WordWrap := True;
+    LblRoot.Font.Height := -11;
+    LblRoot.Font.Color := ColMuted;
+    LblRoot.Caption := '归档位置：' + IncludeTrailingPathDelimiter(ARoot);
+
+    try
+      Dlg.ActiveControl := EdtTitle;
+      Dlg.ShowModal;
+      if Dlg.ModalResult <> mrOk then Exit;
+      ATitle := Trim(EdtTitle.Text);
+      if ATitle = '' then ATitle := ADefaultTitle;
+      ACat := SanitizeCategoryName(CmbCat.Text);
+      Result := True;
+    finally
+      FArcDlgEdtTitle := nil;
+      FArcDlgCmbCat := nil;
+      FArcDlgLblInfo := nil;
+    end;
   finally
     Dlg.Free;
   end;
+end;
+
+procedure TMainForm.ArchiveOcrBtnClick(Sender: TObject);
+var
+  T, C, Info: string;
+begin
+  if (FArcDlgEdtTitle = nil) or (FDoc.PageCount = 0) then Exit;
+  Screen.Cursor := crHourGlass;
+  try
+    OcrSuggestForArchive(T, C, Info);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if T <> '' then FArcDlgEdtTitle.Text := T;
+  if C <> '' then FArcDlgCmbCat.Text := C;
+  if FArcDlgLblInfo <> nil then FArcDlgLblInfo.Caption := Info;
+end;
+
+procedure TMainForm.OcrSuggestForArchive(out ATitle, ACat, AInfo: string);
+var
+  PIdx: Integer;
+  P: TScanPage;
+  Img: TFPCustomImage;
+  Res: TOcrResult;
+  Ana: TOcrAnalysis;
+  Excerpt: string;
+begin
+  ATitle := '';
+  ACat := '';
+  AInfo := '';
+  if FDoc.PageCount = 0 then
+  begin
+    AInfo := '当前没有可识别的页面。';
+    Exit;
+  end;
+  PIdx := PageList.ItemIndex;
+  if (PIdx < 0) or (PIdx >= FDoc.PageCount) then PIdx := 0;
+  P := FDoc[PIdx];
+  Img := P.Corrected;
+  if Img = nil then Img := P.Image;
+  if Img = nil then
+  begin
+    AInfo := '当前页没有可识别的图像。';
+    Exit;
+  end;
+  SetStatus(Format('正在 OCR 识别第 %d/%d 页，用于智能填写保存文件名…',
+    [PIdx + 1, FDoc.PageCount]));
+  Application.ProcessMessages;
+  if OcrImage(Img, Res) and (Trim(Res.Text) <> '') then
+  begin
+    Ana := AnalyzeOcrText(Res.Text);
+    ATitle := Ana.Title;
+    ACat := Ana.Category;
+    Excerpt := OcrExcerpt(Res.Text, 32);
+    AInfo := Format('OCR 已识别（第 %d 页）：%s', [PIdx + 1, Ana.Summary]);
+    if Excerpt <> '' then
+      AInfo := AInfo + LineEnding + '内容摘录：' + Excerpt;
+    AInfo := AInfo + LineEnding +
+      '已据此预填标题与分类，可直接改成你想要的文件名。';
+  end
+  else if Res.Error <> '' then
+    AInfo := '未能自动 OCR：' + Res.Error + LineEnding + '请直接填写你想要的文件名。'
+  else
+    AInfo := '未从当前页识别到文字，请直接填写你想要的文件名。';
 end;
 
 { 选择目标分类（用于已有文档移动分类） }
@@ -1145,10 +1241,11 @@ end;
 
 constructor TMainForm.Create(TheOwner: TComponent);
 var
-  SL: TStringList;
   I: Integer;
 begin
   inherited Create(TheOwner);
+  if Application.OnException = nil then
+    Application.OnException := @HandleUnhandledException;
   FDoc := TScanDocument.Create;
   FSettings := DefaultCorrectionSettings;
   FPreviewBmp := TBitmap.Create;
@@ -1230,16 +1327,13 @@ begin
   BuildHomeButtons;
   BuildDynamicButtons;
   ShowView(pvHome);
-  if (ParamCount >= 1) and IsSupportedInput(ParamStr(1)) then
-  begin
-    SL := TStringList.Create;
-    try
-      SL.Add(ParamStr(1));
-      OpenPaths(SL);
-    finally
-      SL.Free;
+  { 命令行传入的文档延迟到主窗口显示后再打开，错误提示不会阻塞启动 }
+  for I := 1 to ParamCount do
+    if (ParamStr(I) <> '') and (Copy(ParamStr(I), 1, 2) <> '--') then
+    begin
+      Application.QueueAsyncCall(@AutoOpenCommandLine, 0);
+      Break;
     end;
-  end;
   { 命令行 --phone 可直接启动手机扫描联动服务并打开联动窗口；--camera 直接打开摄像头拍照 }
   for I := 1 to ParamCount do
   begin
@@ -1249,6 +1343,29 @@ begin
       Application.QueueAsyncCall(@AutoStartCamera, 0);
   end;
   InitBluetoothWatch;
+end;
+
+procedure TMainForm.HandleUnhandledException(Sender: TObject; E: Exception);
+begin
+  AppendAppLog('未处理异常: ' + E.ClassName + ': ' + E.Message);
+  Application.ShowException(E);
+end;
+
+procedure TMainForm.AutoOpenCommandLine(AData: PtrInt);
+var
+  SL: TStringList;
+  I: Integer;
+begin
+  SL := TStringList.Create;
+  try
+    for I := 1 to ParamCount do
+      if (ParamStr(I) <> '') and (Copy(ParamStr(I), 1, 2) <> '--') then
+        SL.Add(ParamStr(I));
+    if SL.Count > 0 then
+      OpenPaths(SL);
+  finally
+    SL.Free;
+  end;
 end;
 
 procedure TMainForm.AutoStartPhone(AData: PtrInt);
@@ -2862,14 +2979,39 @@ end;
 
 { ========== 文档导入 ========== }
 
+function TMainForm.LoadWithPassword(const APath: string; ADoc: TScanDocument;
+  out AErr: string): Boolean;
+var
+  NeedPwd: Boolean;
+  Pwd: string;
+  Tries: Integer;
+begin
+  Result := LoadDocumentEx(APath, '', ADoc, AErr, NeedPwd);
+  if Result or not NeedPwd then Exit;
+  Tries := 0;
+  while NeedPwd and (Tries < 3) do
+  begin
+    Pwd := '';
+    if not InputQuery('需要密码', '该 PDF 已加密，请输入打开密码：', Pwd) then
+    begin
+      AErr := '已取消输入密码';
+      Exit(False);
+    end;
+    Inc(Tries);
+    Result := LoadDocumentEx(APath, Pwd, ADoc, AErr, NeedPwd);
+    if Result then Exit;
+  end;
+end;
+
 procedure TMainForm.OpenPaths(APaths: TStrings);
 var
   I, J: Integer;
-  Path, Err: string;
+  Path, Err, Pwd: string;
   Tmp: TScanDocument;
   Img: TFPCustomImage;
   P: TScanPage;
-  Ok: Boolean;
+  Ok, NeedPwd: Boolean;
+  Tries: Integer;
 begin
   if (APaths = nil) or (APaths.Count = 0) then Exit;
   FPrefillTitle := '';
@@ -2878,13 +3020,20 @@ begin
   if APaths.Count = 1 then
   begin
     Path := APaths[0];
+    if not (FileExists(Path) or DirectoryExists(Path)) then
+    begin
+      SetStatus('文件不存在：' + Path);
+      AppendAppLog('OpenPaths: 文件不存在 ' + Path);
+      ShowMessage('文件不存在：' + Path);
+      Exit;
+    end;
     if not IsSupportedInput(Path) then
     begin
       SetStatus('不支持的文件：' + ExtractFileName(Path));
       ShowMessage('不支持的文件类型：' + ExtractFileName(Path));
       Exit;
     end;
-    if LoadDocument(Path, FDoc, Err) then
+    if LoadWithPassword(Path, FDoc, Err) then
     begin
       FFromArchive := False;
       AutoRotateDoc(FDoc);
@@ -2896,7 +3045,10 @@ begin
         ExtractFileName(ExcludeTrailingPathDelimiter(Path))]));
     end
     else
+    begin
+      AppendAppLog('OpenPaths 失败: ' + Path + ' -> ' + Err);
       ShowMessage('打开失败：' + Err);
+    end;
     Exit;
   end;
 
@@ -2910,7 +3062,16 @@ begin
       if DirectoryExists(Path) then Continue;
       if SameText(ExtractFileExt(Path), '.pdf') then
       begin
-        Ok := LoadPdfDocument(Path, Tmp, Err);
+        Ok := LoadPdfDocumentEx(Path, '', Tmp, Err, NeedPwd);
+        Tries := 0;
+        while (not Ok) and NeedPwd and (Tries < 3) do
+        begin
+          Pwd := '';
+          if not InputQuery('需要密码', '该 PDF 已加密，请输入打开密码：' + ExtractFileName(Path), Pwd) then
+            Break;
+          Inc(Tries);
+          Ok := LoadPdfDocumentEx(Path, Pwd, Tmp, Err, NeedPwd);
+        end;
         if Ok then
         begin
           for J := 0 to Tmp.PageCount - 1 do
@@ -3032,12 +3193,8 @@ procedure TMainForm.DoSaveArchive;
 var
   Cats: TStringArray;
   DefTitle, DefCat, Title, Cat, Err, Src: string;
-  OcrInfo, OcrTitle, OcrCat, Excerpt: string;
+  OcrInfo, OcrTitle, OcrCat: string;
   PIdx: Integer;
-  P: TScanPage;
-  Img: TFPCustomImage;
-  Res: TOcrResult;
-  Ana: TOcrAnalysis;
   E: TArchiveDoc;
   I, Done, Fail: Integer;
   Sag: Double;
@@ -3078,7 +3235,7 @@ begin
   DefTitle := DefaultDocTitle;
   DefCat := SuggestCategory(ExtractFileName(ExcludeTrailingPathDelimiter(FDoc.SourcePath)) +
     ' ' + DefTitle, Cats);
-  { 保存前识别文档内容：优先用 OCR 结果窗口的预填，否则自动对当前页做一次 OCR }
+  { 打开保存对话框时不再强制同步 OCR（大文档会卡住界面）；需要时在对话框内点「OCR 智能识别」 }
   OcrInfo := '';
   OcrTitle := '';
   OcrCat := '';
@@ -3093,47 +3250,12 @@ begin
       OcrInfo := Format('OCR 已识别（第 %d 页）：%s', [PIdx + 1, FLastOcrSummary]) + LineEnding +
         '已据此预填标题与分类，可直接改成你想要的文件名。';
     end;
-  end
-  else
-  begin
-    PIdx := PageList.ItemIndex;
-    if (PIdx < 0) or (PIdx >= FDoc.PageCount) then PIdx := 0;
-    P := FDoc[PIdx];
-    Img := P.Corrected;
-    if Img = nil then Img := P.Image;
-    if Img <> nil then
-    begin
-      Self.Cursor := crHourGlass;
-      try
-        SetStatus(Format('正在 OCR 识别第 %d/%d 页，用于智能填写保存文件名…',
-          [PIdx + 1, FDoc.PageCount]));
-        Application.ProcessMessages;
-        if OcrImage(Img, Res) and (Trim(Res.Text) <> '') then
-        begin
-          Ana := AnalyzeOcrText(Res.Text);
-          OcrTitle := Ana.Title;
-          OcrCat := Ana.Category;
-          Excerpt := OcrExcerpt(Res.Text, 32);
-          OcrInfo := Format('OCR 已识别（第 %d 页）：%s', [PIdx + 1, Ana.Summary]);
-          if Excerpt <> '' then
-            OcrInfo := OcrInfo + LineEnding + '内容摘录：' + Excerpt;
-          OcrInfo := OcrInfo + LineEnding +
-            '已据此预填标题与分类，可直接改成你想要的文件名。';
-        end
-        else if Res.Error <> '' then
-          OcrInfo := '未能自动 OCR：' + Res.Error + LineEnding + '请直接填写你想要的文件名。'
-        else
-          OcrInfo := '未从当前页识别到文字，请直接填写你想要的文件名。';
-      finally
-        Self.Cursor := crDefault;
-      end;
-    end
-    else
-      OcrInfo := '当前页没有可识别的图像，请直接填写你想要的文件名。';
   end;
+  if OcrInfo = '' then
+    OcrInfo := '可直接填写文档标题与归档分类；需要自动提取时点击「OCR 智能识别」。';
   if OcrTitle <> '' then DefTitle := OcrTitle;
   if OcrCat <> '' then DefCat := OcrCat;
-  if not AskArchiveInfo(Self, FRoot, DefTitle, DefCat, Cats, Title, Cat, OcrInfo) then
+  if not AskArchiveInfo(FRoot, DefTitle, DefCat, Cats, Title, Cat, OcrInfo) then
   begin
     SetStatus('已取消归档');
     Exit;
@@ -3311,11 +3433,20 @@ begin
   FInputDlgBtStatus.Font.Color := ColGreen;
   FInputDlgBtStatus.Caption := '蓝牙监视中　·　已自动导入 0 张';
 
+  FInputDlgChkNewDoc := TCheckBox.Create(Dlg);
+  FInputDlgChkNewDoc.Parent := Dlg;
+  FInputDlgChkNewDoc.SetBounds(22, 322, 496, 22);
+  FInputDlgChkNewDoc.Font.Name := 'Microsoft YaHei UI';
+  FInputDlgChkNewDoc.Font.Height := -12;
+  FInputDlgChkNewDoc.Caption := '手机上传的图片作为新文档导入（不追加到当前文档）';
+  FInputDlgChkNewDoc.Checked := FConfig.PhoneNewDoc;
+  FInputDlgChkNewDoc.OnClick := @PhoneNewDocClick;
+
   L := TLabel.Create(Dlg);
   L.Parent := Dlg;
   L.AutoSize := False;
   L.WordWrap := True;
-  L.SetBounds(22, 320, 496, 216);
+  L.SetBounds(22, 352, 496, 184);
   L.Font.Height := -12;
   L.Font.Color := ColMuted;
   L.Caption :=
@@ -3464,6 +3595,31 @@ begin
   Ups := FPhoneServer.TakeUploads;
   if Length(Ups) = 0 then Exit;
   ReadSettings;
+  if FConfig.PhoneNewDoc and (FDoc.PageCount > 0) then
+  begin
+    case MessageDlg('当前已打开文档（' + IntToStr(FDoc.PageCount) + ' 页）。' + LineEnding +
+      '手机上传的图片要新建文档吗？' + LineEnding +
+      '是：清空当前文档并新建；否：追加到当前文档；取消：暂不导入。',
+      mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
+      mrYes:
+        begin
+          FDoc.Clear;
+          FFromArchive := False;
+          FPrefillTitle := '';
+          FPrefillCat := '';
+          FLastOcrSummary := '';
+          SetLength(FLastOcrTable.Rows, 0);
+          FLastOcrTable.ColCount := 0;
+        end;
+      mrNo: ;
+    else
+      begin
+        for I := 0 to High(Ups) do
+          FPhoneServer.EnqueueUpload(Ups[I]);
+        Exit;
+      end;
+    end;
+  end;
   Added := 0;
   for I := 0 to High(Ups) do
   begin
@@ -3481,6 +3637,18 @@ begin
 end;
 
 { ========== 多端输入：电脑摄像头 / 蓝牙接收 ========== }
+
+procedure TMainForm.PhoneNewDocClick(Sender: TObject);
+begin
+  ReadSettings;
+  if FInputDlgChkNewDoc <> nil then
+    FConfig.PhoneNewDoc := FInputDlgChkNewDoc.Checked;
+  SaveAppConfig(FConfig);
+  if FConfig.PhoneNewDoc then
+    SetStatus('手机上传已设为：新建文档（当前已有文档时上传前会先确认）')
+  else
+    SetStatus('手机上传已设为：追加到当前文档');
+end;
 
 procedure TMainForm.UpdateInputDlgStatus;
 var

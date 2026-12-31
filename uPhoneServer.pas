@@ -28,6 +28,7 @@ type
     FReceived: Integer;
     FCounter: Integer;
     FActive: Boolean;
+    FToken: string;
   public
     constructor Create;
     destructor Destroy; override;
@@ -36,6 +37,7 @@ type
     procedure Stop;
     function Active: Boolean;
     function Port: Integer;
+    property Token: string read FToken;
     function URLForHost(const AHost: string): string;
     function LanAddresses: TPhoneAddrArray;
     procedure EnqueueUpload(const AUpload: TPhoneUpload);
@@ -49,7 +51,7 @@ type
 implementation
 
 uses
-  Math, winsock2;
+  Math, StrUtils, winsock2;
 
 const
   MaxHeaderSize = 32 * 1024;
@@ -138,6 +140,33 @@ begin
   else if Pos('image/webp', M) = 1 then Result := '.webp'
   else if Pos('image/bmp', M) = 1 then Result := '.bmp'
   else Result := '.jpg';
+end;
+
+function QueryParam(const AQuery, AName: string): string;
+var
+  I, P, Q: Integer;
+  Part, Key, Val: string;
+begin
+  Result := '';
+  I := 1;
+  while I <= Length(AQuery) do
+  begin
+    P := PosEx('&', AQuery, I);
+    if P = 0 then P := Length(AQuery) + 1;
+    Part := Copy(AQuery, I, P - I);
+    Q := Pos('=', Part);
+    if Q > 0 then
+    begin
+      Key := Copy(Part, 1, Q - 1);
+      Val := Copy(Part, Q + 1, MaxInt);
+      if SameText(Key, AName) then
+      begin
+        Result := Val;
+        Exit;
+      end;
+    end;
+    I := P + 1;
+  end;
 end;
 
 { TPhoneServerThread }
@@ -263,6 +292,8 @@ begin
           SendResponse(ASock, 500, 'Internal Server Error', 'text/html; charset=utf-8', PageHtml);
           Exit;
         end;
+        { 仅向正常加载页面的手机下发本次会话令牌，上传必须携带该令牌 }
+        PageHtml := StringReplace(PageHtml, '__PHONE_TOKEN__', FServer.Token, [rfReplaceAll]);
         SendResponse(ASock, 200, 'OK', 'text/html; charset=utf-8', PageHtml);
         Exit;
       end
@@ -283,6 +314,11 @@ begin
 
     if (Method = 'POST') and (Path = '/upload') then
     begin
+      if (FServer.Token = '') or (QueryParam(Query, 'token') <> FServer.Token) then
+      begin
+        SendResponse(ASock, 403, 'Forbidden', 'text/plain; charset=utf-8', 'invalid token');
+        Exit;
+      end;
       if ContentLen <= 0 then
       begin
         SendResponse(ASock, 400, 'Bad Request', 'text/plain; charset=utf-8', 'empty body');
@@ -414,6 +450,7 @@ begin
   FReceived := 0;
   FCounter := 0;
   FActive := False;
+  Randomize;
 end;
 
 destructor TPhoneServer.Destroy;
@@ -474,6 +511,7 @@ begin
   FPort := APort;
   FPageFile := APageFile;
   FUploadDir := AUploadDir;
+  FToken := Format('%.8x%.8x', [LongWord(Trunc(Now * 86400000)), Random($7FFFFFFF)]);
   FListenSock := LSock;
   FActive := True;
   FThread := TPhoneServerThread.Create(Self, LSock);
@@ -502,6 +540,7 @@ begin
     WSACleanup;
     FActive := False;
   end;
+  FToken := '';
 end;
 
 function TPhoneServer.Active: Boolean;
