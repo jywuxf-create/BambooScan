@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <General>
+      <SessionStorage Value="InProjectDir"/>
+      <ResourceType Value="res"/>
+      <UseXPManifest Value="True"/>
+      <Icon Value="icon.ico"/>
+      <Title Value="PageStraighten"/>
+    </General>
+    <BuildModes Count="1">
+      <Item1 Name="default" Default="True"/>
+    </BuildModes>
+    <PublishOptions>
+      <Version Value="2"/>
+    </PublishOptions>
+    <RunParams>
+      <FormatVersion Value="2"/>
+      <Modes Count="1">
+        <Mode0 Name="default"/>
+      </Modes>
+    </RunParams>
+    <RequiredPackages Count="2">
+      <Item1>
+        <PackageName Value="LCL"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="Printer4Lazarus"/>
+      </Item2>
+    </RequiredPackages>
+    <Units Count="18">
+      <Unit0>
+        <Filename Value="Scanner.lpr"/>
+        <IsPartOfProject Value="True"/>
+      </Unit0>
+      <Unit1>
+        <Filename Value="uMainForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="MainForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <UnitName Value="uMainForm"/>
+      </Unit1>
+      <Unit2>
+        <Filename Value="uGeometry.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uGeometry"/>
+      </Unit2>
+      <Unit3>
+        <Filename Value="uPageModel.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uPageModel"/>
+      </Unit3>
+      <Unit4>
+        <Filename Value="uLoaders.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uLoaders"/>
+      </Unit4>
+      <Unit5>
+        <Filename Value="uPdfium.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uPdfium"/>
+      </Unit5>
+      <Unit6>
+        <Filename Value="uCorrector.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uCorrector"/>
+      </Unit6>
+      <Unit7>
+        <Filename Value="uExporter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uExporter"/>
+      </Unit7>
+      <Unit8>
+        <Filename Value="uBatch.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uBatch"/>
+      </Unit8>
+      <Unit9>
+        <Filename Value="uDewarp.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uDewarp"/>
+      </Unit9>
+      <Unit10>
+        <Filename Value="uArchive.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uArchive"/>
+      </Unit10>
+      <Unit11>
+        <Filename Value="uPhoneServer.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uPhoneServer"/>
+      </Unit11>
+      <Unit12>
+        <Filename Value="uCamera.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uCamera"/>
+      </Unit12>
+      <Unit13>
+        <Filename Value="uOCR.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uOCR"/>
+      </Unit13>
+      <Unit14>
+        <Filename Value="uDocEdit.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uDocEdit"/>
+      </Unit14>
+      <Unit15>
+        <Filename Value="uSettings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uSettings"/>
+      </Unit15>
+      <Unit16>
+        <Filename Value="uSeal.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uSeal"/>
+      </Unit16>
+      <Unit17>
+        <Filename Value="uInvoice.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uInvoice"/>
+      </Unit17>
+      <Unit18>
+        <Filename Value="uSponsorQr.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uSponsorQr"/>
+      </Unit18>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <SearchPaths>
+      <IncludeFiles Value="$(ProjOutDir)"/>
+      <UnitOutputDirectory Value="lib\$(TargetCPU)-$(TargetOS)"/>
+    </SearchPaths>
+    <CodeGeneration>
+      <Checks>
+        <Stack Value="True"/>
+        <Range Value="True"/>
+      </Checks>
+    </CodeGeneration>
+    <Linking>
+      <Options>
+        <Win32>
+          <GraphicApplication Value="True"/>
+        </Win32>
+      </Options>
+    </Linking>
+  </CompilerOptions>
+</CONFIG>
