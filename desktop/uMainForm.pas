@@ -40,6 +40,10 @@ type
     procedure DoMouseEnter(Sender: TObject);
     procedure DoMouseLeave(Sender: TObject);
     procedure DrawGlyph(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+    procedure DrawGlyphGdi(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+    {$IFDEF MSWINDOWS}
+    procedure DrawGlyphGdiplus(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+    {$ENDIF}
   public
     constructor Create(AOwner: TComponent); override;
     property Icon: TIconKind read FIcon write FIcon;
@@ -400,6 +404,105 @@ function DefaultBluetoothDir: string; forward;
 
 { TIconButton }
 
+{$IFDEF MSWINDOWS}
+type
+  TGpReal = Single;
+  TGpPointF = record
+    X, Y: TGpReal;
+  end;
+  TGdiplusStartupInput = record
+    GdiplusVersion: LongWord;
+    DebugEventCallback: Pointer;
+    SuppressBackgroundThread: LongBool;
+    SuppressExternalCodecs: LongBool;
+  end;
+
+const
+  GDIP_OK = 0;
+  GDIP_SMOOTHING_ANTIALIAS = 4;
+  GDIP_PIXEL_OFFSET_HIGH_QUALITY = 4;
+  GDIP_LINE_CAP_ROUND = 2;
+  GDIP_LINE_JOIN_ROUND = 2;
+  GDIP_FILL_ALTERNATE = 0;
+  GDIP_UNIT_PIXEL = 2;
+
+function GdiplusStartup(out AToken: PtrUInt; const AInput: TGdiplusStartupInput;
+  AOutput: Pointer): Integer; stdcall; external 'gdiplus.dll' name 'GdiplusStartup';
+procedure GdiplusShutdown(AToken: PtrUInt); stdcall; external 'gdiplus.dll' name 'GdiplusShutdown';
+function GdipCreateFromHDC(AHDC: THandle; out AGraphics: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipCreateFromHDC';
+function GdipDeleteGraphics(AGraphics: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDeleteGraphics';
+function GdipSetSmoothingMode(AGraphics: Pointer; AMode: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipSetSmoothingMode';
+function GdipSetPixelOffsetMode(AGraphics: Pointer; AMode: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipSetPixelOffsetMode';
+function GdipCreatePen1(AColor: LongWord; AWidth: TGpReal; AUnit: Integer;
+  out APen: Pointer): Integer; stdcall; external 'gdiplus.dll' name 'GdipCreatePen1';
+function GdipDeletePen(APen: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDeletePen';
+function GdipSetPenStartCap(APen: Pointer; ACap: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipSetPenStartCap';
+function GdipSetPenEndCap(APen: Pointer; ACap: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipSetPenEndCap';
+function GdipSetPenLineJoin(APen: Pointer; AJoin: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipSetPenLineJoin';
+function GdipDrawLine(AGraphics, APen: Pointer; AX1, AY1, AX2, AY2: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDrawLine';
+function GdipDrawRectangle(AGraphics, APen: Pointer; AX, AY, AW, AH: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDrawRectangle';
+function GdipDrawEllipse(AGraphics, APen: Pointer; AX, AY, AW, AH: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDrawEllipse';
+function GdipDrawArc(AGraphics, APen: Pointer; AX, AY, AW, AH,
+  AStartAngle, ASweepAngle: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDrawArc';
+function GdipCreateSolidFill(AColor: LongWord; out ABrush: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipCreateSolidFill';
+function GdipDeleteBrush(ABrush: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDeleteBrush';
+function GdipFillEllipse(AGraphics, ABrush: Pointer; AX, AY, AW, AH: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipFillEllipse';
+function GdipFillPolygon(AGraphics, ABrush: Pointer; const APoints: TGpPointF;
+  ACount, AFillMode: Integer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipFillPolygon';
+function GdipCreatePath(AFillMode: Integer; out APath: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipCreatePath';
+function GdipDeletePath(APath: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDeletePath';
+function GdipAddPathArc(APath: Pointer; AX, AY, AW, AH,
+  AStartAngle, ASweepAngle: TGpReal): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipAddPathArc';
+function GdipClosePathFigure(APath: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipClosePathFigure';
+function GdipDrawPath(AGraphics, APen, APath: Pointer): Integer; stdcall;
+  external 'gdiplus.dll' name 'GdipDrawPath';
+
+var
+  GdiplusToken: PtrUInt = 0;
+  GdiplusInitialized: Boolean = False;
+
+function EnsureGdiplus: Boolean;
+var
+  Input: TGdiplusStartupInput;
+begin
+  if GdiplusInitialized then Exit(GdiplusToken <> 0);
+  GdiplusInitialized := True;
+  FillChar(Input, SizeOf(Input), 0);
+  Input.GdiplusVersion := 1;
+  Result := GdiplusStartup(GdiplusToken, Input, nil) = GDIP_OK;
+  if not Result then GdiplusToken := 0;
+end;
+
+function UiColorToArgb(AColor: TColor): LongWord;
+var
+  RGB: LongWord;
+begin
+  RGB := LongWord(ColorToRGB(AColor));
+  Result := $FF000000 or ((RGB and $FF0000) shr 16) or (RGB and $00FF00) or
+    ((RGB and $0000FF) shl 16);
+end;
+{$ENDIF}
+
 constructor TIconButton.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -447,7 +550,7 @@ begin
   Invalidate;
 end;
 
-procedure TIconButton.DrawGlyph(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+procedure TIconButton.DrawGlyphGdi(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
 var
   I: Integer;
   Ang, Rad: Double;
@@ -770,6 +873,362 @@ begin
   end;
   C.Brush.Style := bsClear;
   C.Pen.Style := psSolid;
+end;
+
+
+procedure TIconButton.DrawGlyphGdiplus(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+var
+  G, Pen, Brush, Path: Pointer;
+  Scale, Ox, Oy: Double;
+  I, K: Integer;
+  Ang, Rad: Double;
+
+  function GX(v: Double): TGpReal; inline;
+  begin
+    Result := Ox + v * Scale;
+  end;
+  function GY(v: Double): TGpReal; inline;
+  begin
+    Result := Oy + v * Scale;
+  end;
+  procedure Ln(x1, y1, x2, y2: Double);
+  begin
+    GdipDrawLine(G, Pen, GX(x1), GY(y1), GX(x2), GY(y2));
+  end;
+  procedure Poly(const Pts: array of Double; AClosed, AFill: Boolean);
+  var
+    FPts: array of TGpPointF;
+    N, J: Integer;
+  begin
+    N := Length(Pts) div 2;
+    if N < 2 then Exit;
+    SetLength(FPts, N);
+    for J := 0 to N - 1 do
+    begin
+      FPts[J].X := GX(Pts[J * 2]);
+      FPts[J].Y := GY(Pts[J * 2 + 1]);
+    end;
+    if AFill then
+      GdipFillPolygon(G, Brush, FPts[0], N, GDIP_FILL_ALTERNATE)
+    else
+    begin
+      for J := 0 to N - 2 do
+        GdipDrawLine(G, Pen, FPts[J].X, FPts[J].Y, FPts[J + 1].X, FPts[J + 1].Y);
+      if AClosed then
+        GdipDrawLine(G, Pen, FPts[N - 1].X, FPts[N - 1].Y, FPts[0].X, FPts[0].Y);
+    end;
+  end;
+  procedure RoundBox(x1, y1, x2, y2, ARad: Double);
+  var
+    RR: Double;
+  begin
+    if GdipCreatePath(GDIP_FILL_ALTERNATE, Path) <> GDIP_OK then Exit;
+    try
+      RR := Min(ARad, Min(x2 - x1, y2 - y1) / 2);
+      GdipAddPathArc(Path, GX(x2 - 2 * RR), GY(y1), 2 * RR * Scale, 2 * RR * Scale, 270, 90);
+      GdipAddPathArc(Path, GX(x2 - 2 * RR), GY(y2 - 2 * RR), 2 * RR * Scale, 2 * RR * Scale, 0, 90);
+      GdipAddPathArc(Path, GX(x1), GY(y2 - 2 * RR), 2 * RR * Scale, 2 * RR * Scale, 90, 90);
+      GdipAddPathArc(Path, GX(x1), GY(y1), 2 * RR * Scale, 2 * RR * Scale, 180, 90);
+      GdipClosePathFigure(Path);
+      GdipDrawPath(G, Pen, Path);
+    finally
+      GdipDeletePath(Path);
+      Path := nil;
+    end;
+  end;
+  procedure Box(x1, y1, x2, y2: Double);
+  begin
+    RoundBox(x1, y1, x2, y2, 1.6);
+  end;
+  procedure Ellipse(x1, y1, x2, y2: Double);
+  begin
+    GdipDrawEllipse(G, Pen, GX(x1), GY(y1), (x2 - x1) * Scale, (y2 - y1) * Scale);
+  end;
+  procedure Dot(x, y, r: Double);
+  begin
+    GdipFillEllipse(G, Brush, GX(x - r), GY(y - r), 2 * r * Scale, 2 * r * Scale);
+  end;
+  procedure Sparkle(ACx, ACy, AR, ARi: Double);
+  var
+    FPts: array[0..7] of TGpPointF;
+    K: Integer;
+    A, R: Double;
+  begin
+    for K := 0 to 7 do
+    begin
+      A := -Pi / 2 + K * Pi / 4;
+      if (K and 1) = 0 then R := AR else R := ARi;
+      FPts[K].X := GX(ACx + R * Cos(A));
+      FPts[K].Y := GY(ACy + R * Sin(A));
+    end;
+    GdipFillPolygon(G, Brush, FPts[0], 8, GDIP_FILL_ALTERNATE);
+  end;
+  procedure Arc(ACx, ACy, ARad, A0, A1: Double; AArrow: Boolean = True);
+  var
+    A, Px, Py, Tx, Ty, H1x, H1y, H2x, H2y: Double;
+  begin
+    GdipDrawArc(G, Pen, GX(ACx - ARad), GY(ACy - ARad),
+      2 * ARad * Scale, 2 * ARad * Scale, A0, A1 - A0);
+    if AArrow then
+    begin
+      A := A1 * Pi / 180;
+      Px := ACx + ARad * Cos(A);
+      Py := ACy + ARad * Sin(A);
+      Tx := -Sin(A);
+      Ty := Cos(A);
+      if A1 < A0 then
+      begin
+        Tx := -Tx;
+        Ty := -Ty;
+      end;
+      H1x := Tx * Cos(5 * Pi / 6) - Ty * Sin(5 * Pi / 6);
+      H1y := Tx * Sin(5 * Pi / 6) + Ty * Cos(5 * Pi / 6);
+      H2x := Tx * Cos(-5 * Pi / 6) - Ty * Sin(-5 * Pi / 6);
+      H2y := Tx * Sin(-5 * Pi / 6) + Ty * Cos(-5 * Pi / 6);
+      Ln(Px, Py, Px + H1x * 2.8, Py + H1y * 2.8);
+      Ln(Px, Py, Px + H2x * 2.8, Py + H2y * 2.8);
+    end;
+  end;
+  procedure Brackets;
+  begin
+    Poly([3, 8, 3, 3, 8, 3], False, False);
+    Poly([16, 3, 21, 3, 21, 8], False, False);
+    Poly([21, 16, 21, 21, 16, 21], False, False);
+    Poly([8, 21, 3, 21, 3, 16], False, False);
+  end;
+
+var
+  Argb: LongWord;
+  Gear: array of Double;
+begin
+  Scale := Min((R.Right - R.Left) / 24, (R.Bottom - R.Top) / 24);
+  Ox := R.Left + ((R.Right - R.Left) - 24 * Scale) / 2;
+  Oy := R.Top + ((R.Bottom - R.Top) - 24 * Scale) / 2;
+  Argb := UiColorToArgb(AColor);
+  G := nil;
+  Pen := nil;
+  Brush := nil;
+  Path := nil;
+  if GdipCreateFromHDC(C.Handle, G) <> GDIP_OK then Exit;
+  try
+    GdipSetSmoothingMode(G, GDIP_SMOOTHING_ANTIALIAS);
+    GdipSetPixelOffsetMode(G, GDIP_PIXEL_OFFSET_HIGH_QUALITY);
+    if GdipCreatePen1(Argb, Max(1.35, AThick * Scale * 1.05), GDIP_UNIT_PIXEL, Pen) <> GDIP_OK then Exit;
+    GdipSetPenStartCap(Pen, GDIP_LINE_CAP_ROUND);
+    GdipSetPenEndCap(Pen, GDIP_LINE_CAP_ROUND);
+    GdipSetPenLineJoin(Pen, GDIP_LINE_JOIN_ROUND);
+    if GdipCreateSolidFill(Argb, Brush) <> GDIP_OK then Exit;
+
+    case FIcon of
+      ikHome:
+        begin
+          Poly([3.2, 11.2, 12, 3.8, 20.8, 11.2], False, False);
+          RoundBox(5.4, 10, 18.6, 20.4, 1.5);
+          RoundBox(10, 14.6, 14, 20.4, 0.7);
+        end;
+      ikWork:
+        begin
+          RoundBox(4.5, 2.8, 19.5, 21.2, 2);
+          Ln(8, 8, 16, 8);
+          Ln(8, 12, 16, 12);
+          Ln(8, 16, 13, 16);
+        end;
+      ikPrint:
+        begin
+          RoundBox(7.5, 3, 16.5, 9, 1.2);
+          RoundBox(3, 8.5, 21, 16.5, 2);
+          RoundBox(6, 15, 18, 21, 1.5);
+          Dot(17.2, 12.2, 0.95);
+        end;
+      ikPhone:
+        begin
+          RoundBox(7, 2.5, 17, 21.5, 2.4);
+          Ln(10.4, 5.2, 13.6, 5.2);
+          Ln(10.4, 19, 13.6, 19);
+        end;
+      ikBatch:
+        begin
+          RoundBox(3.2, 3.2, 10.4, 10.4, 1.6);
+          RoundBox(13.6, 3.2, 20.8, 10.4, 1.6);
+          RoundBox(3.2, 13.6, 10.4, 20.8, 1.6);
+          RoundBox(13.6, 13.6, 20.8, 20.8, 1.6);
+        end;
+      ikImport:
+        begin
+          Ln(12, 3.5, 12, 14.5);
+          Poly([8.2, 10.7, 12, 14.5, 15.8, 10.7], False, False);
+          Poly([4, 15.5, 4, 20, 20, 20, 20, 15.5], False, False);
+        end;
+      ikArchive:
+        begin
+          RoundBox(3.5, 7.5, 20.5, 20.5, 1.8);
+          Ln(3.5, 7.5, 20.5, 7.5);
+          Poly([8.5, 7.5, 8.5, 4.2, 15.5, 4.2, 15.5, 7.5], False, False);
+          Poly([8.8, 14.2, 11.2, 16.6, 15.6, 11.8], False, False);
+        end;
+      ikSettings:
+        begin
+          SetLength(Gear, 64);
+          for I := 0 to 31 do
+          begin
+            Ang := -Pi / 2 + I * Pi / 16;
+            case I mod 4 of
+              0: Rad := 9.6;
+              1: Rad := 9.2;
+              2: Rad := 7.1;
+            else
+              Rad := 6.9;
+            end;
+            Gear[I * 2] := 12 + Rad * Cos(Ang);
+            Gear[I * 2 + 1] := 12 + Rad * Sin(Ang);
+          end;
+          Poly(Gear, True, False);
+          Ellipse(9.1, 9.1, 14.9, 14.9);
+        end;
+      ikOCR:
+        begin
+          Brackets;
+          Ln(8, 9, 16, 9);
+          Ln(8, 12.5, 16, 12.5);
+          Ln(8, 16, 13, 16);
+        end;
+      ikText:
+        begin
+          Ln(4.5, 5, 19.5, 5);
+          Ln(12, 5, 12, 20);
+          Ln(8.5, 20, 15.5, 20);
+        end;
+      ikShape:
+        begin
+          RoundBox(3.5, 3.5, 14.5, 14.5, 1.5);
+          Ellipse(9, 9, 20.5, 20.5);
+        end;
+      ikSeal:
+        begin
+          Ellipse(2.8, 2.8, 21.2, 21.2);
+          Ellipse(5.6, 5.6, 18.4, 18.4);
+          SetLength(Gear, 22);
+          for I := 0 to 10 do
+          begin
+            Ang := -Pi / 2 + I * Pi / 5;
+            if (I mod 2) = 0 then Rad := 4.6 else Rad := 1.9;
+            Gear[I * 2] := 12 + Rad * Cos(Ang);
+            Gear[I * 2 + 1] := 12.2 + Rad * Sin(Ang);
+          end;
+          Poly(Gear, True, False);
+        end;
+      ikSign:
+        begin
+          Poly([6, 15, 15, 6, 19.8, 4.2, 20.5, 6.6, 16, 13, 6, 15], True, False);
+          Poly([3.8, 18.6, 7.4, 17.4, 10.4, 20.2, 13.6, 15.8, 17.2, 18.8, 20.6, 16.4],
+            False, False);
+        end;
+      ikScan:
+        begin
+          Ellipse(3, 3, 21, 21);
+          Poly([8, 12, 11, 15, 16.2, 9], False, False);
+        end;
+      ikAutoFix:
+        begin
+          Sparkle(15.5, 8.5, 6.2, 2.1);
+          Sparkle(5.8, 5.8, 3, 1.1);
+          Dot(6.5, 18, 1.25);
+          Dot(18.5, 18.5, 1.1);
+        end;
+      ikDetect:
+        begin
+          Brackets;
+          Ellipse(8.8, 8, 15.8, 15);
+          Ln(15, 14.2, 18.4, 17.6);
+        end;
+      ikStraighten:
+        begin
+          Poly([3.6, 6.6, 9, 9.8, 14.4, 13], False, False);
+          Poly([7, 3.4, 12.4, 6.6, 17.8, 9.8], False, False);
+          Ln(4, 19.2, 20, 19.2);
+          Poly([16.2, 16.2, 20, 19.2, 16.2, 22], False, False);
+        end;
+      ikPerspective:
+        begin
+          Poly([7, 4, 17, 4, 21, 20, 3, 20], True, False);
+          Dot(7, 4, 1.3);
+          Dot(17, 4, 1.3);
+          Dot(21, 20, 1.3);
+          Dot(3, 20, 1.3);
+        end;
+      ikDewarp:
+        begin
+          SetLength(Gear, 34);
+          for I := 0 to 16 do
+          begin
+            Gear[I * 2] := 3 + I * 18 / 16;
+            Gear[I * 2 + 1] := 8.5 + 3.6 * Sin(I * 2 * Pi / 5.4);
+          end;
+          Poly(Gear, False, False);
+          Ln(3, 18.5, 21, 18.5);
+        end;
+      ikRot90:
+        Arc(12, 12, 7, 200, 445, True);
+      ikRot180:
+        begin
+          Arc(12, 12, 7, 190, 330, True);
+          Arc(12, 12, 7, 10, 150, True);
+        end;
+      ikCompare:
+        begin
+          RoundBox(3, 5, 21, 19, 1.6);
+          Ln(12, 5, 12, 19);
+          Ln(5.2, 10, 10, 10);
+          Ln(5.2, 13.5, 10, 13.5);
+          Ln(5.2, 16.5, 8.2, 16.5);
+          Ln(14, 10, 18.8, 10);
+          Ln(14, 13.5, 18.8, 13.5);
+          Ln(16, 16.5, 18.8, 16.5);
+        end;
+      ikReset:
+        Arc(12, 13, 6.5, 250, -55, True);
+      ikBg:
+        begin
+          Brackets;
+          RoundBox(7, 7, 17, 17, 1.3);
+        end;
+      ikPdf:
+        begin
+          Poly([6, 3, 14, 3, 19, 8, 19, 21, 6, 21], True, False);
+          Poly([14, 3, 14, 8, 19, 8], False, False);
+          Ln(9, 13, 16, 13);
+          Ln(9, 17, 16, 17);
+        end;
+      ikImage:
+        begin
+          RoundBox(3, 5, 21, 19, 1.6);
+          Dot(8, 9.5, 1.25);
+          Poly([4.2, 17.5, 9, 12.2, 14, 16.2, 17, 13.2, 19.8, 16], False, False);
+        end;
+      ikExport:
+        begin
+          Poly([4, 13, 4, 20, 20, 20, 20, 13], False, False);
+          Ln(12, 15, 12, 4);
+          Poly([8, 8, 12, 4, 16, 8], False, False);
+        end;
+    end;
+  finally
+    if Brush <> nil then GdipDeleteBrush(Brush);
+    if Pen <> nil then GdipDeletePen(Pen);
+    if G <> nil then GdipDeleteGraphics(G);
+  end;
+end;
+
+procedure TIconButton.DrawGlyph(C: TCanvas; R: TRect; AColor: TColor; AThick: Integer);
+begin
+  {$IFDEF MSWINDOWS}
+  if (R.Right > R.Left) and (R.Bottom > R.Top) and EnsureGdiplus then
+  begin
+    DrawGlyphGdiplus(C, R, AColor, AThick);
+    Exit;
+  end;
+  {$ENDIF}
+  DrawGlyphGdi(C, R, AColor, AThick);
 end;
 
 procedure TIconButton.DoPaint(Sender: TObject);
@@ -5768,5 +6227,10 @@ begin
     SetStatus('设置已保存：输出目录 ' + FConfig.OutputDir + '；默认摄像头 #' +
       IntToStr(FConfig.CameraDevice + 1) + '；一键处理方式已更新');
 end;
+
+finalization
+  {$IFDEF MSWINDOWS}
+  if GdiplusToken <> 0 then GdiplusShutdown(GdiplusToken);
+  {$ENDIF}
 
 end.
