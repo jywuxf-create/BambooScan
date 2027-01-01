@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,
   ComCtrls, Menus, fpimage, Math, uGeometry, uPageModel, uLoaders,
   uCorrector, uDewarp, uBatch, uExporter, uArchive, uPhoneServer, uCamera,
-  uOCR, uDocEdit, uSettings, uSeal, uSealCore, uFlatButton;
+  uOCR, uDocEdit, uSettings, uSeal, uSealCore, uFlatButton, uEnhance;
 
 type
   TViewPage = (pvHome, pvWork);
@@ -212,6 +212,13 @@ type
     FWorkForm: TForm;
     FWorkStatus: TStatusBar;
     FWorkStrip: TPanel;
+    { 布丁式滤镜与手动去阴影（默认不激进：不自动套用去阴影） }
+    FEnhanceBtns: array[TEnhanceFilter] of TFlatButton;
+    FShadowBtns: array[0..3] of TFlatButton;
+    FActiveFilter: TEnhanceFilter;
+    FShadowStrength: Integer;
+    FEnhanceBase, FEnhanceBaseSrc: TFPCustomImage;
+    FEnhanceBasePage: TScanPage;
     { 手机扫描联动 }
     FPhoneServer: TPhoneServer;
     FPhoneTimer: TTimer;
@@ -257,6 +264,11 @@ type
     procedure ReadSettings;
     function CurrentPageImage(P: TScanPage): TFPCustomImage;
     function RefinePage(AP: TScanPage; out AAngle, ASag: Double): Boolean;
+    function EnsureEnhanceBase(AP: TScanPage): TFPCustomImage;
+    procedure ApplyEnhanceUI(AFilter: TEnhanceFilter; AShadow: Integer);
+    procedure RefreshEnhanceUI;
+    procedure BtnEnhanceFilterClick(Sender: TObject);
+    procedure BtnShadowClick(Sender: TObject);
     { 界面与归档 }
     procedure ApplyTheme;
     procedure BuildHomeButtons;
@@ -1842,6 +1854,10 @@ destructor TMainForm.Destroy;
 var
   I: Integer;
 begin
+  FEnhanceBase.Free;
+  FEnhanceBase := nil;
+  FEnhanceBaseSrc := nil;
+  FEnhanceBasePage := nil;
   FWorkStatus := nil;
   if FWorkForm <> nil then
   begin
@@ -2250,7 +2266,7 @@ begin
   LabelDocInfo.AutoSize := False;
   LabelDocInfo.Width := 300;
   LabelDocInfo.Height := 18;
-  LabelDocInfo.Top := 62;
+  LabelDocInfo.Top := 102;
   LabelDocInfo.Left := W - 10 - 300;
   LabelDocInfo.Visible := LabelDocInfo.Left >= 8;
   { 编辑/盖章组按钮固定在单行内（防止右锚点随窗口缩放漂移） }
@@ -2313,6 +2329,25 @@ var
     C.Anchors := [];
     C.SetBounds(AX, AY, AW, AH);
   end;
+  procedure AddChip(const ACaption: string; ATag, AX, AW: Integer;
+    AHandler: TNotifyEvent; out ABtn: TFlatButton);
+  var
+    B: TFlatButton;
+  begin
+    B := TFlatButton.Create(Self);
+    B.Parent := Strip;
+    B.SetBounds(AX, 62, AW, 28);
+    B.Caption := ACaption;
+    B.FontHeight := -11;
+    B.Bold := False;
+    B.Outline := True;
+    B.BaseColor := clWhite;
+    B.HotColor := RGBToColor(232, 241, 255);
+    B.TextColor := ColText;
+    B.Tag := ATag;
+    B.OnClick := AHandler;
+    ABtn := B;
+  end;
 begin
   TBlue := RGBToColor(232, 241, 255);   HBlue := RGBToColor(214, 230, 255);
   IBlue := RGBToColor(47, 124, 246);
@@ -2360,7 +2395,7 @@ begin
   Strip := TPanel.Create(FWorkForm);
   Strip.Parent := FWorkForm;
   Strip.Align := alTop;
-  Strip.Height := 86;
+  Strip.Height := 128;
   Strip.BevelOuter := bvNone;
   Strip.Color := clWhite;
   Strip.ParentColor := False;
@@ -2454,7 +2489,54 @@ begin
   BtnRefine.ActiveTileColor := IBlue;
   BtnRefine.ActiveIconColor := clWhite;
   BtnRefine.OnClick := @BtnRefineClick;
-  MoveToStrip(LabelDocInfo, 990, 62, 300, 18);
+  { 第二行：布丁式命名滤镜 + 手动去阴影（参照布丁扫描「不激进」原则，默认关闭去阴影） }
+  L := TLabel.Create(Strip);
+  L.Parent := Strip;
+  L.SetBounds(6, 68, 62, 18);
+  L.Caption := '布丁滤镜';
+  L.Font.Style := [fsBold];
+  L.Font.Height := -11;
+  L.Font.Color := ColText;
+  AddChip('原图', Ord(efOriginal), 72, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efOriginal]);
+  AddChip('柔和', Ord(efSoft), 128, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efSoft]);
+  AddChip('增强', Ord(efEnhanced), 184, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efEnhanced]);
+  AddChip('增亮', Ord(efBrighten), 240, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efBrighten]);
+  AddChip('灰度', Ord(efGray), 296, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efGray]);
+  AddChip('黑白', Ord(efMono), 352, 52, @BtnEnhanceFilterClick, FEnhanceBtns[efMono]);
+
+  Sep := TPanel.Create(Strip);
+  Sep.Parent := Strip;
+  Sep.Anchors := [];
+  Sep.SetBounds(414, 62, 1, 28);
+  Sep.BevelOuter := bvNone;
+  Sep.Color := ColBorder;
+  Sep.ParentColor := False;
+  Sep.Caption := '';
+
+  L := TLabel.Create(Strip);
+  L.Parent := Strip;
+  L.SetBounds(424, 68, 46, 18);
+  L.Caption := '去阴影';
+  L.Font.Style := [fsBold];
+  L.Font.Height := -11;
+  L.Font.Color := ColText;
+  AddChip('关', 0, 474, 40, @BtnShadowClick, FShadowBtns[0]);
+  AddChip('轻', 15, 518, 40, @BtnShadowClick, FShadowBtns[1]);
+  AddChip('中', 30, 562, 40, @BtnShadowClick, FShadowBtns[2]);
+  AddChip('强', 55, 606, 40, @BtnShadowClick, FShadowBtns[3]);
+
+  L := TLabel.Create(Strip);
+  L.Parent := Strip;
+  L.SetBounds(660, 68, 420, 18);
+  L.Caption := '参照布丁扫描：滤镜手动切换，去阴影按需轻度修复';
+  L.Font.Height := -10;
+  L.Font.Color := RGBToColor(105, 117, 135);
+
+  FActiveFilter := efOriginal;
+  FShadowStrength := 0;
+  RefreshEnhanceUI;
+
+  MoveToStrip(LabelDocInfo, 990, 102, 300, 18);
   LabelDocInfo.AutoSize := False;
   MoveToStrip(BtnZoomOut, 1190, 15, 26, 26);
   MoveToStrip(BtnZoomFit, 1220, 15, 44, 26);
@@ -4354,6 +4436,128 @@ begin
   if P = nil then Exit(nil);
   if Assigned(P.Corrected) then Result := P.Corrected
   else Result := P.Image;
+end;
+
+{ 缓存滤镜前的页面底图：重复切换滤镜不会累积调色，几何校正后自动重新取底图 }
+function TMainForm.EnsureEnhanceBase(AP: TScanPage): TFPCustomImage;
+var
+  Cur: TFPCustomImage;
+  X, Y: Integer;
+begin
+  Cur := CurrentPageImage(AP);
+  if Cur = nil then Exit(nil);
+  if (FEnhanceBase <> nil) and (FEnhanceBasePage = AP) and
+     (FEnhanceBaseSrc = Cur) and (FEnhanceBase.Width = Cur.Width) and
+     (FEnhanceBase.Height = Cur.Height) then
+    Exit(FEnhanceBase);
+  FreeAndNil(FEnhanceBase);
+  FEnhanceBase := TFPMemoryImage.Create(Cur.Width, Cur.Height);
+  for Y := 0 to Cur.Height - 1 do
+    for X := 0 to Cur.Width - 1 do
+      FEnhanceBase.Colors[X, Y] := Cur.Colors[X, Y];
+  FEnhanceBasePage := AP;
+  FEnhanceBaseSrc := Cur;
+  Result := FEnhanceBase;
+end;
+
+procedure TMainForm.RefreshEnhanceUI;
+var
+  F: TEnhanceFilter;
+  I, S: Integer;
+begin
+  for F := Low(TEnhanceFilter) to High(TEnhanceFilter) do
+    if FEnhanceBtns[F] <> nil then
+    begin
+      if F = FActiveFilter then
+      begin
+        FEnhanceBtns[F].BaseColor := RGBToColor(47, 124, 246);
+        FEnhanceBtns[F].HotColor := RGBToColor(30, 100, 210);
+        FEnhanceBtns[F].TextColor := clWhite;
+        FEnhanceBtns[F].Bold := True;
+      end
+      else
+      begin
+        FEnhanceBtns[F].BaseColor := clWhite;
+        FEnhanceBtns[F].HotColor := RGBToColor(232, 241, 255);
+        FEnhanceBtns[F].TextColor := ColText;
+        FEnhanceBtns[F].Bold := False;
+      end;
+    end;
+  for I := 0 to 3 do
+  begin
+    if FShadowBtns[I] <> nil then
+    begin
+      S := FShadowBtns[I].Tag;
+      if S = FShadowStrength then
+      begin
+        FShadowBtns[I].BaseColor := RGBToColor(28, 158, 104);
+        FShadowBtns[I].HotColor := RGBToColor(20, 132, 86);
+        FShadowBtns[I].TextColor := clWhite;
+        FShadowBtns[I].Bold := True;
+      end
+      else
+      begin
+        FShadowBtns[I].BaseColor := clWhite;
+        FShadowBtns[I].HotColor := RGBToColor(231, 247, 239);
+        FShadowBtns[I].TextColor := ColText;
+        FShadowBtns[I].Bold := False;
+      end;
+    end;
+  end;
+end;
+
+procedure TMainForm.ApplyEnhanceUI(AFilter: TEnhanceFilter; AShadow: Integer);
+const
+  FilterNames: array[TEnhanceFilter] of string =
+    ('原图', '柔和', '增强', '增亮', '灰度', '黑白');
+var
+  P: TScanPage;
+  Base, Img: TFPCustomImage;
+  Desc: string;
+begin
+  if (PageList.ItemIndex < 0) or (PageList.ItemIndex >= FDoc.PageCount) then
+  begin
+    ShowMessage('请先打开 PDF、图片或图片文件夹');
+    Exit;
+  end;
+  CancelCanvasPick;
+  P := FDoc[PageList.ItemIndex];
+  Base := EnsureEnhanceBase(P);
+  if Base = nil then Exit;
+  try
+    Img := ApplyEnhanceFilter(Base, AFilter, AShadow);
+    if Img = nil then Exit;
+    P.Corrected.Free;
+    P.Corrected := Img;
+    FEnhanceBaseSrc := Img;
+    FActiveFilter := AFilter;
+    FShadowStrength := AShadow;
+    RefreshEnhanceUI;
+    FCompareMode := False;
+    if AShadow > 0 then
+      Desc := Format('去阴影 %d%% + %s滤镜：%dx%d（可随时切换其他档位，不会叠加调色）',
+        [AShadow, FilterNames[AFilter], Img.Width, Img.Height])
+    else
+      Desc := Format('布丁滤镜「%s」：%dx%d（可随时切换其他档位，不会叠加调色）',
+        [FilterNames[AFilter], Img.Width, Img.Height]);
+    ShowFPCImage(Img, Desc);
+  except
+    on E: Exception do
+    begin
+      SetStatus('滤镜处理失败：' + E.Message);
+      ShowMessage('滤镜处理失败：' + E.Message);
+    end;
+  end;
+end;
+
+procedure TMainForm.BtnEnhanceFilterClick(Sender: TObject);
+begin
+  ApplyEnhanceUI(TEnhanceFilter(TFlatButton(Sender).Tag), FShadowStrength);
+end;
+
+procedure TMainForm.BtnShadowClick(Sender: TObject);
+begin
+  ApplyEnhanceUI(FActiveFilter, TFlatButton(Sender).Tag);
 end;
 
 function TMainForm.RefinePage(AP: TScanPage; out AAngle, ASag: Double): Boolean;

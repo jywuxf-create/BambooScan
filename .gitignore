@@ -4,6 +4,7 @@
 /_test/
 /_dbg/
 /_tools/
+/_keys/
 .idea/
 *.iml
 Thumbs.db

@@ -19,11 +19,19 @@ unit pagecore_api;
 interface
 
 uses
-  SysUtils, Classes, fpimage;
+  SysUtils, Classes, fpimage, uEnhance;
 
 const
   PC_IMAGE_FORMAT_RGB24  = 0;  // R,G,B 每像素 3 字节
   PC_IMAGE_FORMAT_BGRA32 = 1;  // B,G,R,A 每像素 4 字节
+
+  { 布丁式命名滤镜预设 }
+  PC_ENHANCE_ORIGINAL  = 0;
+  PC_ENHANCE_SOFT      = 1;
+  PC_ENHANCE_ENHANCED  = 2;
+  PC_ENHANCE_BRIGHTEN  = 3;
+  PC_ENHANCE_GRAY      = 4;
+  PC_ENHANCE_MONO      = 5;
 
 type
   TPcCorrectionSettings = record
@@ -254,6 +262,12 @@ function pc_mark_freehand(AImg: Pointer; APoints: PPcPoint; APointCount,
 { ---- 内置资源 ---- }
 { 赞助二维码图像（优先程序目录 sponsor_qr.png/jpg，否则内置） }
 function pc_sponsor_qr(out AImg: Pointer; out AErr: PAnsiChar): Integer; cdecl;
+
+{ ---- 图像增强（布丁式去阴影与命名滤镜） ---- }
+function pc_remove_shadow(AImg: Pointer; AStrength: Integer;
+  out AOut: Pointer; out AErr: PAnsiChar): Integer; cdecl;
+function pc_enhance_filter(AImg: Pointer; AFilter, AShadowStrength: Integer;
+  out AOut: Pointer; out AErr: PAnsiChar): Integer; cdecl;
 
 implementation
 
@@ -2299,6 +2313,65 @@ begin
     begin
       SetStr(AErr, Ex.Message);
       AImg := nil;
+    end;
+  end;
+end;
+
+function pc_remove_shadow(AImg: Pointer; AStrength: Integer;
+  out AOut: Pointer; out AErr: PAnsiChar): Integer; cdecl;
+var
+  Img: TFPCustomImage;
+begin
+  AOut := nil;
+  AErr := nil;
+  Result := 0;
+  Img := ImgOf(AImg);
+  if Img = nil then
+  begin
+    SetStr(AErr, '无效图像句柄');
+    Exit;
+  end;
+  try
+    AOut := TPcImage.Create(RemoveShadow(Img, AStrength), True);
+    Result := 1;
+  except
+    on Ex: Exception do
+    begin
+      SetStr(AErr, Ex.Message);
+      AOut := nil;
+    end;
+  end;
+end;
+
+function pc_enhance_filter(AImg: Pointer; AFilter, AShadowStrength: Integer;
+  out AOut: Pointer; out AErr: PAnsiChar): Integer; cdecl;
+var
+  Img: TFPCustomImage;
+  Kind: TEnhanceFilter;
+begin
+  AOut := nil;
+  AErr := nil;
+  Result := 0;
+  Img := ImgOf(AImg);
+  if Img = nil then
+  begin
+    SetStr(AErr, '无效图像句柄');
+    Exit;
+  end;
+  if (AFilter < PC_ENHANCE_ORIGINAL) or (AFilter > PC_ENHANCE_MONO) then
+  begin
+    SetStr(AErr, '滤镜类型无效');
+    Exit;
+  end;
+  Kind := TEnhanceFilter(AFilter);
+  try
+    AOut := TPcImage.Create(ApplyEnhanceFilter(Img, Kind, AShadowStrength), True);
+    Result := 1;
+  except
+    on Ex: Exception do
+    begin
+      SetStr(AErr, Ex.Message);
+      AOut := nil;
     end;
   end;
 end;

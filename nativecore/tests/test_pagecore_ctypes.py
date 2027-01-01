@@ -81,7 +81,7 @@ class PcPoint(C.Structure):
 
 CB_PROGRESS = C.CFUNCTYPE(None, PVOID, I32, I32, PSTR)
 
-# 61 个 C ABI 导出全部绑定
+# 63 个 C ABI 导出全部绑定
 B = {}
 
 def bind(name, restype, *argtypes):
@@ -154,6 +154,8 @@ bind("pc_mark_rect", I32, PVOID, I32, I32, I32, I32, I32, I32, C.POINTER(PVOID),
 bind("pc_mark_ellipse", I32, PVOID, I32, I32, I32, I32, I32, I32, C.POINTER(PVOID), C.POINTER(PSTR))
 bind("pc_mark_freehand", I32, PVOID, C.POINTER(PcPoint), I32, I32, I32, C.POINTER(PVOID), C.POINTER(PSTR))
 bind("pc_sponsor_qr", I32, C.POINTER(PVOID), C.POINTER(PSTR))
+bind("pc_remove_shadow", I32, PVOID, I32, C.POINTER(PVOID), C.POINTER(PSTR))
+bind("pc_enhance_filter", I32, PVOID, I32, I32, C.POINTER(PVOID), C.POINTER(PSTR))
 
 RESULTS = []
 T0 = time.perf_counter()
@@ -686,6 +688,75 @@ for i in range(20):
     free_img(o_p)
     free_img(im_p)
 check("20 轮创建/校正/释放无崩溃", stable)
+
+# ---- 16. 布丁式滤镜与去阴影 ----
+print("\n[16] 布丁式滤镜与去阴影")
+
+def make_shadow_png():
+    """左侧暗阴影、右侧亮纸面的测试图，用于验证去阴影生效"""
+    im = Image.new("RGB", (320, 240), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    for x in range(0, 120):
+        v = 100 + x
+        d.line([(x, 0), (x, 240)], fill=(v, v, v))
+    d.rectangle([130, 60, 280, 180], fill=(255, 255, 255))
+    d.line([(140, 100), (270, 100)], fill=(20, 20, 20), width=3)
+    p = OUT / "enhance_input.png"
+    im.save(p)
+    return p
+
+shadow_png = make_shadow_png()
+sh_img, sh_err = PVOID(), PSTR()
+check("pc_image_load_file 阴影样本",
+      B["pc_image_load_file"](to_bytes(shadow_png), C.byref(sh_img), C.byref(sh_err)) == 1,
+      take_err(sh_err))
+
+for strength in (0, 15, 30, 55, 100, 130):
+    out, err = PVOID(), PSTR()
+    r = B["pc_remove_shadow"](sh_img, strength, C.byref(out), C.byref(err))
+    ok, p, e2 = export_png(out, f"remove_shadow_{strength}.png") if r == 1 else (0, None, "")
+    im = Image.open(p).convert("L") if ok else None
+    px = list(im.getdata()) if im else []
+    mean = round(sum(px) / len(px), 1) if px else 0
+    check(f"pc_remove_shadow 强度 {strength}", r == 1 and out.value is not None and
+          (strength == 0 or mean >= 150), f"mean={mean} {take_err(err)} {e2}")
+    free_img(out)
+
+out, err = PVOID(), PSTR()
+check("pc_remove_shadow 无效句柄报错",
+      B["pc_remove_shadow"](PVOID(), 30, C.byref(out), C.byref(err)) == 0 and len(take_err(err)) > 0)
+
+filter_names = ["原图", "柔和", "增强", "增亮", "灰度", "黑白"]
+filter_sigs = {}
+for idx, fname in enumerate(filter_names):
+    out, err = PVOID(), PSTR()
+    r = B["pc_enhance_filter"](sh_img, idx, 0, C.byref(out), C.byref(err))
+    ok, p, e2 = export_png(out, f"filter_{idx}.png") if r == 1 else (0, None, "")
+    im = Image.open(p).convert("RGB") if ok else None
+    px = list(im.getdata()) if im else []
+    sig = (sum(a for a, _, _ in px) // len(px), sum(b for _, b, _ in px) // len(px),
+           sum(c for _, _, c in px) // len(px)) if px else None
+    filter_sigs[idx] = sig
+    check(f"pc_enhance_filter {fname}", r == 1 and sig is not None and
+          (idx != 5 or (sig[0] == sig[1] == sig[2])),
+          f"sig={sig} {take_err(err)} {e2}")
+    free_img(out)
+
+check("pc_enhance_filter 黑白与原图不同", filter_sigs[5] != filter_sigs[0], str(filter_sigs))
+out, err = PVOID(), PSTR()
+check("pc_enhance_filter 滤镜序号越界报错",
+      B["pc_enhance_filter"](sh_img, 6, 0, C.byref(out), C.byref(err)) == 0 and len(take_err(err)) > 0)
+out, err = PVOID(), PSTR()
+check("pc_enhance_filter 滤镜序号负数报错",
+      B["pc_enhance_filter"](sh_img, -1, 0, C.byref(out), C.byref(err)) == 0 and len(take_err(err)) > 0)
+out, err = PVOID(), PSTR()
+r = B["pc_enhance_filter"](sh_img, 0, 55, C.byref(out), C.byref(err))
+ok, p, e2 = export_png(out, "filter_original_shadow.png") if r == 1 else (0, None, "")
+im = Image.open(p).convert("L") if ok else None
+mean = round(sum(list(im.getdata())) / (im.width * im.height), 1) if im else 0
+check("pc_enhance_filter 原图+去阴影生效", r == 1 and mean > 170, f"mean={mean} {take_err(err)}")
+free_img(out)
+free_img(sh_img)
 
 free_img(corr)
 free_img(p0)

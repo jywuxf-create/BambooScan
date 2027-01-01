@@ -83,7 +83,10 @@ exports
   pc_mark_ellipse name 'pc_mark_ellipse',
   pc_mark_freehand name 'pc_mark_freehand',
 
-  pc_sponsor_qr name 'pc_sponsor_qr';
+  pc_sponsor_qr name 'pc_sponsor_qr',
+
+  pc_remove_shadow name 'pc_remove_shadow',
+  pc_enhance_filter name 'pc_enhance_filter';
 
 begin
 end.

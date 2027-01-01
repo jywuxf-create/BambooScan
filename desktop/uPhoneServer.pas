@@ -84,13 +84,8 @@ type
 
 function WaitReadable(ASock: TPhoneSock; ATimeoutMs: Integer): Boolean;
 var
-{$IFDEF WINDOWS}
   FDS: TFDSet;
   TV: TTimeVal;
-{$ELSE}
-  FDS: TFDSet;
-  TV: TTimeVal;
-{$ENDIF}
 begin
   {$IFDEF WINDOWS}
   FD_ZERO(FDS);
@@ -619,17 +614,21 @@ end;
 
 function TPhoneServer.LanAddresses: TPhoneAddrArray;
 var
+  S, Tmp: string;
+  I, J, Best: Integer;
+  Scores: array of Integer;
+  List: TPhoneAddrArray;
+{$IFDEF WINDOWS}
   Size: DWORD;
   Buf: PMibIpAddrTable;
   Row: TMibIpAddrRow;
   HostName: array[0..255] of Char;
   HE: PHostEnt;
   P: PPChar;
-  Addr: TInAddr;
-  S, Tmp: string;
-  I, J, Best: Integer;
-  Scores: array of Integer;
-  List: TPhoneAddrArray;
+  Addr: winsock2.TInAddr;
+{$ELSE}
+  IfList, Cur: PPhoneIfAddrs;
+{$ENDIF}
 
   function ScoreOf(const AIP: string): Integer;
   var
@@ -675,6 +674,7 @@ var
 
 begin
   SetLength(List, 0);
+  {$IFDEF WINDOWS}
   { 优先用 GetIpAddrTable 枚举本机所有 IPv4（含 Wi-Fi / 有线网卡） }
   Size := 0;
   if (GetIpAddrTable(nil, @Size, False) = 122) and (Size > 0) then
@@ -717,6 +717,27 @@ begin
       end;
     end;
   end;
+  {$ELSE}
+  { 非 Windows：用 getifaddrs 枚举本机 IPv4 网卡地址 }
+  IfList := nil;
+  if getifaddrs(@IfList) = 0 then
+  begin
+    try
+      Cur := IfList;
+      while Cur <> nil do
+      begin
+        if (Cur^.ifa_addr <> nil) and (Cur^.ifa_addr^.sa_family = AF_INET) then
+          Collect(NetAddrToStr(PInetSockAddr(Cur^.ifa_addr)^.sin_addr));
+        Cur := Cur^.ifa_next;
+      end;
+    finally
+      freeifaddrs(IfList);
+    end;
+  end;
+  { 兜底：取默认路由出口网卡地址 }
+  if Length(List) = 0 then
+    Collect(PrimaryOutboundIP);
+  {$ENDIF}
   { 私有局域网地址优先（192.168 > 10 > 172.16-31 > 其他） }
   SetLength(Scores, Length(List));
   for I := 0 to High(List) do Scores[I] := ScoreOf(List[I]);

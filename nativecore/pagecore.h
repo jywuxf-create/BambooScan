@@ -251,6 +251,21 @@ int32_t pc_mark_freehand(PcImage *img, const PcPoint *points, int32_t point_coun
 /* 赞助二维码图像（优先程序目录 sponsor_qr.png/jpg，否则使用内置二维码） */
 int32_t pc_sponsor_qr(PcImage **out_img, char **err);
 
+/* ---- 图像增强（布丁式命名滤镜与按需去阴影） ---- */
+#define PC_ENHANCE_ORIGINAL  0  /* 原图 */
+#define PC_ENHANCE_SOFT      1  /* 柔和 */
+#define PC_ENHANCE_ENHANCED  2  /* 增强 */
+#define PC_ENHANCE_BRIGHTEN  3  /* 增亮 */
+#define PC_ENHANCE_GRAY      4  /* 灰度 */
+#define PC_ENHANCE_MONO      5  /* 黑白（Sauvola 自适应二值化） */
+
+/* 去阴影：strength 0..100，背景估计 + 除法归一化 + 中值滤波 */
+int32_t pc_remove_shadow(PcImage *img, int32_t strength,
+                         PcImage **out_img, char **err);
+/* 命名滤镜：shadow_strength > 0 时先执行去阴影（推荐增强 55、柔和 25） */
+int32_t pc_enhance_filter(PcImage *img, int32_t filter, int32_t shadow_strength,
+                          PcImage **out_img, char **err);
+
 #ifdef __cplusplus
 }
 #endif
