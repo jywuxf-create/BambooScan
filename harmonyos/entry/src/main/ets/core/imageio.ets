@@ -16,10 +16,26 @@ export interface RgbaImage {
 }
 
 export async function loadPixelMap(path: string): Promise<image.PixelMap> {
-  const src = image.createImageSource(path);
+  // 相册/相机选择器返回的是媒体库 URI（file://media/...），不是真实文件路径，
+  // 必须以只读方式打开成 fd 再解码，否则真机上会失败
+  let fd = -1;
+  let src: image.ImageSource;
+  if (path.startsWith('file://') || path.startsWith('datashare://')) {
+    const f = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    fd = f.fd;
+    src = image.createImageSource(fd);
+  } else {
+    src = image.createImageSource(path);
+  }
   const opts: image.DecodingOptions = { desiredPixelFormat: image.PixelMapFormat.RGBA_8888 };
   const pm = await src.createPixelMap(opts);
   src.release();
+  if (fd >= 0) {
+    try {
+      fs.closeSync(fd);
+    } catch (e) {
+    }
+  }
   return pm;
 }
 

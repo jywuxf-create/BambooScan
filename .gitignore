@@ -65,3 +65,7 @@ harmonyos/.sign/
 # 共享核心库构建输出
 /nativecore/lib/
 /nativecore/tests/out/
+
+# 调试与 IDE 分析临时产物
+/_tmp_layout.json
+harmonyos/.appanalyzer/

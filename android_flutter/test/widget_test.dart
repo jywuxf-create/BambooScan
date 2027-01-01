@@ -103,4 +103,81 @@ void main() {
     expect(out[12], 255);
     expect(out[3], 255);
   });
+
+  test('estimateSkewAngle 对水平页面返回接近 0 的角度', () {
+    // 构造 60x40 白底 + 两条水平黑条
+    final w = 60, h = 40;
+    final rgba = Uint8List(w * h * 4);
+    for (var i = 0; i < w * h; i++) {
+      final o = i * 4;
+      rgba[o] = rgba[o + 1] = rgba[o + 2] = 255;
+      rgba[o + 3] = 255;
+    }
+    for (var y = 12; y < 15; y++) {
+      for (var x = 5; x < 55; x++) {
+        final o = (y * w + x) * 4;
+        rgba[o] = rgba[o + 1] = rgba[o + 2] = 0;
+      }
+    }
+    for (var y = 25; y < 28; y++) {
+      for (var x = 5; x < 55; x++) {
+        final o = (y * w + x) * 4;
+        rgba[o] = rgba[o + 1] = rgba[o + 2] = 0;
+      }
+    }
+    final a = estimateSkewAngle(rgba, w, h);
+    expect(a.abs(), lessThan(1.0));
+  });
+
+  test('deskew 旋转后保持画布尺寸，空白填白', () {
+    final w = 40, h = 40;
+    final rgba = Uint8List(w * h * 4);
+    for (var i = 0; i < w * h; i++) {
+      final o = i * 4;
+      rgba[o] = 200; rgba[o + 1] = 200; rgba[o + 2] = 200; rgba[o + 3] = 255;
+    }
+    final out = deskew(rgba, w, h, 5.0);
+    expect(out.length, rgba.length);
+    expect(out[3], 255);
+    // 中心像素仍接近灰色
+    final o = ((20 * w) + 20) * 4;
+    expect(out[o], greaterThan(180));
+  });
+
+  test('removeShadow 强度 0 返回原图，强度 >0 提亮阴影', () {
+    final w = 20, h = 20;
+    final rgba = Uint8List(w * h * 4);
+    for (var i = 0; i < w * h; i++) {
+      final o = i * 4;
+      rgba[o] = rgba[o + 1] = rgba[o + 2] = 160;
+      rgba[o + 3] = 255;
+    }
+    final same = removeShadow(rgba, w, h, 0);
+    expect(same[0], 160);
+    final lit = removeShadow(rgba, w, h, 55);
+    expect(lit[0], greaterThan(160));
+    expect(lit[0], lessThanOrEqualTo(255));
+  });
+
+  test('drawAnnoLine / drawAnnoRect 在页面留下颜色痕迹', () {
+    final w = 50, h = 50;
+    final rgba = Uint8List(w * h * 4);
+    for (var i = 0; i < w * h; i++) {
+      final o = i * 4;
+      rgba[o] = rgba[o + 1] = rgba[o + 2] = 255;
+      rgba[o + 3] = 255;
+    }
+    drawAnnoLine(rgba, w, h, 5, 5, 40, 5, 1, 4);
+    var red = 0;
+    for (var i = 0; i < rgba.length; i += 4) {
+      if (rgba[i] > 150 && rgba[i + 1] < 120) red++;
+    }
+    expect(red, greaterThan(20));
+    drawAnnoRect(rgba, w, h, 10, 10, 40, 40, 2, 2);
+    var blue = 0;
+    for (var i = 0; i < rgba.length; i += 4) {
+      if (rgba[i + 2] > 150 && rgba[i] < 120) blue++;
+    }
+    expect(blue, greaterThan(20));
+  });
 }

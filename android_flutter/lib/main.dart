@@ -16,7 +16,8 @@ class PageStraightenApp extends StatelessWidget {
       title: '竹子扫描',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2F7CF6)),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFFFB300)),
+        scaffoldBackgroundColor: const Color(0xFFF5F6F8),
         useMaterial3: true,
       ),
       home: const RootPage(),
@@ -47,7 +48,7 @@ class _RootPageState extends State<RootPage> {
   Widget build(BuildContext context) {
     if (!ready) {
       return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: Color(0xFF2F7CF6))),
+        body: Center(child: CircularProgressIndicator(color: Color(0xFFFFB300))),
       );
     }
     return HomePage(store: store);

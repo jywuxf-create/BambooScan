@@ -5,7 +5,8 @@ import '../core/archive.dart';
 import '../core/ocr.dart';
 import 'editor_page.dart';
 
-/// 归档库首页（对应桌面版的归档库视图：分类 + 文档卡片网格）
+/// 布丁扫描风格首页：浅灰底 + 橙黄主色 + 拟态功能卡
+/// 底部三键导航：首页 / 中央黄色相机 / 文档
 class HomePage extends StatefulWidget {
   final ArchiveStore store;
   const HomePage({super.key, required this.store});
@@ -15,6 +16,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  int tab = 0; // 0 首页 1 文档
   String category = '全部文档';
   String keyword = '';
 
@@ -44,32 +46,22 @@ class _HomePageState extends State<HomePage> {
     }).toList();
   }
 
-  Future<void> _newScan() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-              leading: const Icon(Icons.photo_camera, color: Color(0xFF2F7CF6)),
-              title: const Text('拍照扫描'),
-              onTap: () => Navigator.pop(ctx, 'camera')),
-          ListTile(
-              leading: const Icon(Icons.photo_library, color: Color(0xFF1CAA70)),
-              title: const Text('从相册导入'),
-              onTap: () => Navigator.pop(ctx, 'gallery')),
-        ]),
-      ),
-    );
-    if (action == null || !mounted) return;
+  Future<void> _newScan({bool autoOcr = false}) async {
     final picker = ImagePicker();
-    List<XFile> files;
-    if (action == 'camera') {
-      final f = await picker.pickImage(source: ImageSource.camera, imageQuality: 92);
-      files = f == null ? [] : [f];
-    } else {
-      files = await picker.pickMultiImage(imageQuality: 92);
-    }
+    final f = await picker.pickImage(source: ImageSource.camera, imageQuality: 92);
+    final files = f == null ? <XFile>[] : [f];
     if (files.isEmpty || !mounted) return;
+    await _createDoc(files, autoOcr: autoOcr);
+  }
+
+  Future<void> _importGallery() async {
+    final files = await ImagePicker().pickMultiImage(imageQuality: 92);
+    if (files.isEmpty || !mounted) return;
+    await _createDoc(files);
+  }
+
+  /// 拍照/导入 → OCR 建议标题与分类 → 进入编辑页
+  Future<void> _createDoc(List<XFile> files, {bool autoOcr = false}) async {
     final pages = <ScanPage>[];
     for (final f in files) {
       final bytes = await f.readAsBytes();
@@ -85,20 +77,21 @@ class _HomePageState extends State<HomePage> {
     }
     final ocrText = await LocalOcr.recognizeJpeg(pages.first.bytes);
     final title = ArchiveStore.suggestTitleFromOcr(ocrText, defaultTitle);
-    final category = ocrText.isNotEmpty
+    final cat = ocrText.isNotEmpty
         ? ArchiveStore.suggestCategory(ocrText)
         : ArchiveStore.suggestCategory(title);
     final doc = ScanDoc(
       id: 'working',
       title: title,
-      category: category,
+      category: cat,
       createdAt: stamp,
       pages: pages,
       ocrText: ocrText.trim(),
     );
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(
-      builder: (_) => EditorPage(store: widget.store, doc: doc, isNew: true),
+      builder: (_) => EditorPage(store: widget.store, doc: doc,
+          isNew: true, autoOcr: autoOcr),
     ));
     setState(() {});
   }
@@ -170,42 +163,214 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final docs = _filtered;
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F5F9),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF2F7CF6),
-        foregroundColor: Colors.white,
-        title: const Text('竹子扫描',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-      ),
+      backgroundColor: const Color(0xFFF5F6F8),
+      body: tab == 0 ? _homeTab() : _docsTab(),
       bottomNavigationBar: _bottomBar(),
-      body: Column(children: [
-        // 搜索框（按标题或 OCR 文本过滤）
-        Container(
-          color: const Color(0xFF2F7CF6),
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          child: TextField(
-            onChanged: (v) => setState(() { keyword = v; }),
-            style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '搜索标题或文档内容',
-              hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF9AA6B6)),
-              prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF9AA6B6)),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
-                borderSide: BorderSide.none,
+    );
+  }
+
+  // ---------------- 首页 tab ----------------
+
+  Widget _homeTab() {
+    final recent = _filtered.take(6).toList();
+    return SafeArea(
+      child: ListView(padding: EdgeInsets.zero, children: [
+        // 顶部标题
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+          child: Row(children: [
+            const Text('竹子扫描',
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.bold,
+                    color: Color(0xFF2B2F36))),
+            const Spacer(),
+            GestureDetector(
+              onTap: _importGallery,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x14218A00), blurRadius: 8, offset: Offset(0, 2)),
+                  ],
+                ),
+                child: Row(children: const [
+                  Icon(Icons.photo_library_outlined, size: 16, color: Color(0xFFE09E00)),
+                  SizedBox(width: 4),
+                  Text('相册导入',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF5A6472))),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 14),
+          child: Text('让文档井井有条',
+              style: TextStyle(fontSize: 13, color: Color(0xFF8A93A0))),
+        ),
+        // 四大功能格（2×2 拟态卡片）
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            Expanded(child: _featureCard(
+                Icons.document_scanner_rounded, '文档扫描', '文档、发票、合同扫描',
+                const Color(0xFFFFB300), () => _newScan())),
+            const SizedBox(width: 12),
+            Expanded(child: _featureCard(
+                Icons.text_fields_rounded, '文字提取', '书刊、截图提取文字',
+                const Color(0xFF4C9EFF), () => _newScan(autoOcr: true))),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            Expanded(child: _featureCard(
+                Icons.badge_outlined, '证件扫描', '证件、户口本电子版',
+                const Color(0xFF1CAA70), () => _toast('证件扫描即将上线'))),
+            const SizedBox(width: 12),
+            Expanded(child: _featureCard(
+                Icons.table_chart_outlined, '表格识别', '清单、课表转 Excel',
+                const Color(0xFF9B6BF3), () => _toast('表格识别即将上线'))),
+          ]),
+        ),
+        // 最近文档
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+          child: Row(children: [
+            const Text('最近文档',
+                style: TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w600,
+                    color: Color(0xFF2B2F36))),
+            const Spacer(),
+            GestureDetector(
+              onTap: () => setState(() { tab = 1; }),
+              child: const Text('全部 >',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF8A93A0))),
+            ),
+          ]),
+        ),
+        if (recent.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 30, 20, 40),
+            child: Column(children: const [
+              Icon(Icons.document_scanner_outlined, size: 56, color: Color(0xFFB6C0CE)),
+              SizedBox(height: 12),
+              Text('暂无文档，点下方黄色相机开始扫描',
+                  style: TextStyle(color: Color(0xFF8A93A0), fontSize: 13)),
+            ]),
+          )
+        else
+          SizedBox(
+            height: 168,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: recent.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => SizedBox(
+                width: 118,
+                child: _DocCard(
+                  doc: recent[i],
+                  onTap: () => _openDoc(recent[i]),
+                  onLongPress: () => _docMenu(recent[i]),
+                ),
               ),
             ),
           ),
+        const SizedBox(height: 16),
+      ]),
+    );
+  }
+
+  Widget _featureCard(IconData icon, String title, String subtitle,
+      Color color, VoidCallback onTap) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      elevation: 0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            color: Colors.white,
+            boxShadow: const [
+              // 拟态：外凸柔和双影
+              BoxShadow(color: Color(0x1E5B6472), blurRadius: 10, offset: Offset(3, 3)),
+              BoxShadow(color: Color(0x66FFFFFF), blurRadius: 6, offset: Offset(-3, -3)),
+            ],
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 42, height: 42,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 24, color: color),
+            ),
+            const SizedBox(height: 10),
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w600,
+                    color: Color(0xFF2B2F36))),
+            const SizedBox(height: 2),
+            Text(subtitle,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: Color(0xFF8A93A0))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 1)));
+  }
+
+  // ---------------- 文档 tab ----------------
+
+  Widget _docsTab() {
+    final docs = _filtered;
+    return SafeArea(
+      child: Column(children: [
+        // 标题 + 搜索
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('全部文档（${docs.length}）',
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.bold,
+                    color: Color(0xFF2B2F36))),
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: (v) => setState(() { keyword = v; }),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '搜索标题或文档内容',
+                hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF9AA6B6)),
+                prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF9AA6B6)),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ]),
         ),
         // 分类栏
         Container(
-          color: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -216,9 +381,12 @@ class _HomePageState extends State<HomePage> {
                   child: ChoiceChip(
                     label: Text(c),
                     selected: category == c,
-                    selectedColor: const Color(0xFF2F7CF6),
+                    selectedColor: const Color(0xFFFFB300),
+                    checkmarkColor: Colors.white,
                     labelStyle: TextStyle(
-                        color: category == c ? Colors.white : const Color(0xFF1F2937)),
+                        color: category == c
+                            ? Colors.white
+                            : const Color(0xFF1F2937)),
                     onSelected: (_) => setState(() { category = c; }),
                   ),
                 ),
@@ -235,9 +403,9 @@ class _HomePageState extends State<HomePage> {
                             size: 64, color: Color(0xFFB6C0CE)),
                         const SizedBox(height: 12),
                         Text(keyword.trim().isEmpty
-                            ? '暂无文档，点「新建扫描」开始'
+                            ? '暂无文档，点下方黄色相机开始扫描'
                             : '没有匹配的文档',
-                            style: const TextStyle(color: Color(0xFF6B7A8F))),
+                            style: const TextStyle(color: Color(0xFF8A93A0))),
                       ]),
                 )
               : GridView.builder(
@@ -262,7 +430,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 底部导航栏（左 tab + 中央大扫描按钮 + 右 tab）
+  // ---------------- 底部三键导航 ----------------
+
   Widget _bottomBar() {
     return Container(
       decoration: const BoxDecoration(
@@ -271,85 +440,57 @@ class _HomePageState extends State<HomePage> {
       ),
       child: SafeArea(
         child: SizedBox(
-          height: 62,
-          child: Stack(children: [
-            Row(children: [
-              Expanded(
-                child: _navItem(Icons.home_rounded, '首页', true),
-              ),
-              const SizedBox(width: 76),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('竹子扫描 v1.0 · 作者：日尧')));
-                  },
-                  child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.person_rounded, size: 24, color: Color(0xFF9AA6B6)),
-                        SizedBox(height: 2),
-                        Text('我的',
-                            style: TextStyle(
-                                fontSize: 11, color: Color(0xFF9AA6B6))),
-                      ]),
-                ),
-              ),
-            ]),
-            // 中央大扫描按钮
-            Align(
-              alignment: Alignment.topCenter,
-              child: GestureDetector(
-                onTap: _newScan,
-                child: Container(
-                  width: 62,
-                  height: 62,
-                  margin: const EdgeInsets.only(top: 2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF4C9EFF), Color(0xFF1E62D8)]),
-                    boxShadow: [
-                      BoxShadow(
-                          color: const Color(0xFF2F7CF6).withValues(alpha: 0.4),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3))
-                    ],
+          height: 64,
+          child: Row(children: [
+            Expanded(child: _navItem(Icons.home_rounded, '首页', tab == 0,
+                () => setState(() { tab = 0; }))),
+            // 中央黄色相机主按钮
+            GestureDetector(
+              onTap: () => _newScan(),
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                width: 76,
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFFFFC53D), Color(0xFFF5A400)]),
+                      boxShadow: [
+                        BoxShadow(
+                            color: const Color(0xFFFFB300).withValues(alpha: 0.45),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3))
+                      ],
+                    ),
+                    child: const Icon(Icons.camera_alt_rounded,
+                        color: Colors.white, size: 26),
                   ),
-                  child:
-                      const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 28),
-                ),
+                  const SizedBox(height: 2),
+                  const Text('扫描',
+                      style: TextStyle(
+                          fontSize: 11, color: Color(0xFFE09E00),
+                          fontWeight: FontWeight.w600)),
+                ]),
               ),
             ),
-            Positioned(
-              bottom: 4,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Text('扫描',
-                    style: TextStyle(
-                        fontSize: 11,
-                        color: const Color(0xFF2F7CF6),
-                        fontWeight: FontWeight.w600)),
-              ),
-            ),
+            Expanded(child: _navItem(Icons.folder_rounded, '文档', tab == 1,
+                () => setState(() { tab = 1; }))),
           ]),
         ),
       ),
     );
   }
 
-  Widget _navItem(IconData icon, String label, bool active) {
-    final color = active ? const Color(0xFF2F7CF6) : const Color(0xFF9AA6B6);
+  Widget _navItem(IconData icon, String label, bool active, VoidCallback onTap) {
+    final color = active ? const Color(0xFFF5A400) : const Color(0xFF9AA6B6);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        setState(() {});
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('已在首页')));
-      },
+      onTap: onTap,
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(icon, size: 24, color: color),
         const SizedBox(height: 2),

@@ -8,7 +8,10 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { store, suggestCategory, suggestTitleFromOcr } from '../core/archive';
 import { EditParams } from '../core/edit_params';
-import { Pt, detectCorners, warpPerspective, rotate90, enhance, binarize } from '../core/imageproc';
+import { Pt, detectCorners, warpPerspective, rotate90, enhance, binarize,
+  grayscaleRgba, soften, brighten, estimateSkewAngle, deskew, dewarpFlat,
+  removeBackgroundEdges, removeShadow, autoFixPage, ProcResult,
+  drawAnnoLine, drawAnnoRect, drawAnnoEllipse, drawAnnoFreehand } from '../core/imageproc';
 import {
   loadPixelMap, pixelMapToRgba, rgbaToPixelMap, savePixelMapJpeg,
   writeBytes, readBytes, importUriToJpegFile
@@ -17,6 +20,11 @@ import { recognizeFile, ocrSummary } from '../core/ocr';
 import { SigPoint, SignatureImage, rasterizeSignature, compositeSignature } from '../core/signature';
 import { SealImage, prepareSeal, compositeSeal } from '../core/seal';
 import { PdfBuilder } from '../core/pdfwriter';
+
+const MAIN_YELLOW = '#FFB300';
+const DARK_YELLOW = '#E09E00';
+const TEXT_MAIN = '#2B2F36';
+const TEXT_SUB = '#8A93A0';
 
 interface StartPt {
   x: number;
@@ -46,6 +54,23 @@ struct Edit {
   @State hasPendingSig: boolean = false;
   @State hasPendingSeal: boolean = false;
   @State sealAllPages: boolean = false;
+  @State filterName: string = '原图';
+  @State shadowStrength: number = 0;
+  @State compareOn: boolean = false;
+  @State annoMode: string = '';
+  @State annoColor: number = 1;
+  @State annoWidth: number = 4;
+  @State showAnnoBar: boolean = false;
+  @State annoTick: number = 0;
+  @State showTextDialog: boolean = false;
+  @State annoTextInput: string = '';
+  private originals: Map<number, Uint8Array> = new Map();
+  private comparePm: image.PixelMap | null = null;
+  private annoText: string = '';
+  private annoPts: Pt[] = [];
+  private annoReady: boolean = false;
+  private annoSettings: RenderingContextSettings = new RenderingContextSettings(true);
+  private annoCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.annoSettings);
 
   private pendingSig: SignatureImage | null = null;
   private pendingSeal: SealImage | null = null;
@@ -106,6 +131,9 @@ struct Edit {
       const pm = await loadPixelMap(this.pageFiles[this.cur]);
       const r = await pixelMapToRgba(pm);
       this.rgbaCache = r.rgba;
+      if (!this.originals.has(this.cur)) {
+        this.originals.set(this.cur, r.rgba.slice());
+      }
       this.imgW = r.width;
       this.imgH = r.height;
       const old = this.pm;
@@ -242,16 +270,39 @@ struct Edit {
     this.redrawLater();
   }
 
-  private async opEnhance(): Promise<void> {
+  /** 布丁式滤镜：原图 / 增强 / 柔和 / 增亮 / 灰度 / 黑白 */
+  private async opFilter(name: string): Promise<void> {
     if (this.rgbaCache === null) {
+      return;
+    }
+    this.filterName = name;
+    if (name === '原图') {
+      const orig = this.originals.get(this.cur);
+      if (orig === undefined) {
+        return;
+      }
+      await this.pushUndo();
+      writeBytes(this.pageFiles[this.cur], orig);
+      await this.loadPage();
       return;
     }
     this.busy = true;
     try {
       await this.pushUndo();
-      const e = enhance(this.rgbaCache, this.imgW, this.imgH);
-      await this.afterEdit(e, this.imgW, this.imgH);
-      promptAction.showToast({ message: '增强完成' });
+      let out: Uint8Array;
+      if (name === '增强') {
+        out = enhance(this.rgbaCache, this.imgW, this.imgH);
+      } else if (name === '柔和') {
+        out = soften(this.rgbaCache, this.imgW, this.imgH);
+      } else if (name === '增亮') {
+        out = brighten(this.rgbaCache, this.imgW, this.imgH);
+      } else if (name === '灰度') {
+        out = grayscaleRgba(this.rgbaCache, this.imgW, this.imgH);
+      } else {
+        out = binarize(this.rgbaCache, this.imgW, this.imgH);
+      }
+      await this.afterEdit(out, this.imgW, this.imgH);
+      promptAction.showToast({ message: name + '完成' });
     } catch (e) {
     }
     this.busy = false;
@@ -259,17 +310,273 @@ struct Edit {
     this.redrawLater();
   }
 
-  private async opBinarize(): Promise<void> {
+  /** 校直当前页：行投影估计倾斜角并旋转回水平（桌面同款） */
+  private async opDeskew(): Promise<void> {
+    if (this.rgbaCache === null) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const angle = estimateSkewAngle(this.rgbaCache, this.imgW, this.imgH);
+      if (Math.abs(angle) < 0.3) {
+        promptAction.showToast({ message: '页面已接近水平，无需校直' });
+      } else {
+        await this.pushUndo();
+        const out = deskew(this.rgbaCache, this.imgW, this.imgH, angle);
+        await this.afterEdit(out, this.imgW, this.imgH);
+        promptAction.showToast({ message: '已校直 ' + angle.toFixed(1) + '°' });
+      }
+    } catch (e) {
+      promptAction.showToast({ message: '校直失败' });
+    }
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 纸张展平：条带行剖面互相关消除文字行弯曲（桌面同款） */
+  private async opDewarp(): Promise<void> {
     if (this.rgbaCache === null) {
       return;
     }
     this.busy = true;
     try {
       await this.pushUndo();
-      const b = binarize(this.rgbaCache, this.imgW, this.imgH);
-      await this.afterEdit(b, this.imgW, this.imgH);
-      promptAction.showToast({ message: '已转为黑白' });
+      const out = dewarpFlat(this.rgbaCache, this.imgW, this.imgH);
+      await this.afterEdit(out, this.imgW, this.imgH);
+      promptAction.showToast({ message: '已完成纸张展平' });
     } catch (e) {
+      promptAction.showToast({ message: '展平失败' });
+    }
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 去四边背景：检测纸张四角，纸外填白（桌面同款） */
+  private async opRemoveBg(): Promise<void> {
+    if (this.rgbaCache === null) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const out = removeBackgroundEdges(this.rgbaCache, this.imgW, this.imgH);
+      if (out === null) {
+        promptAction.showToast({ message: '未检测到纸张边缘，无法去背景' });
+      } else {
+        await this.pushUndo();
+        await this.afterEdit(out, this.imgW, this.imgH);
+        promptAction.showToast({ message: '已去除四边背景' });
+      }
+    } catch (e) {
+      promptAction.showToast({ message: '去背景失败' });
+    }
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 一键处理：检测四角 → 拉正 → 校直 → 增强（桌面同款） */
+  private async opAutoFix(): Promise<void> {
+    if (this.rgbaCache === null) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const r: ProcResult | null = autoFixPage(this.rgbaCache, this.imgW, this.imgH);
+      if (r === null) {
+        promptAction.showToast({ message: '未检测到纸张边缘，一键处理失败' });
+      } else {
+        await this.pushUndo();
+        await this.afterEdit(r.rgba, r.w, r.h);
+        this.corners = [];
+        this.showCorners = false;
+        promptAction.showToast({ message: '一键处理完成：拉正+校直+增强' });
+      }
+    } catch (e) {
+      promptAction.showToast({ message: '一键处理失败：' + JSON.stringify(e) });
+    }
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 去阴影：关/轻/中/强（桌面同款） */
+  private async opShadow(strength: number): Promise<void> {
+    if (this.rgbaCache === null) {
+      return;
+    }
+    this.busy = true;
+    try {
+      await this.pushUndo();
+      const out = removeShadow(this.rgbaCache, this.imgW, this.imgH, strength);
+      await this.afterEdit(out, this.imgW, this.imgH);
+      this.shadowStrength = strength;
+      promptAction.showToast({
+        message: strength === 0 ? '已关闭去阴影'
+          : '去阴影强度：' + (strength >= 55 ? '强' : strength >= 30 ? '中' : '轻')
+      });
+    } catch (e) {
+      promptAction.showToast({ message: '去阴影失败' });
+    }
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 重置本页：恢复进入编辑器时的原图 */
+  private async opReset(): Promise<void> {
+    const orig = this.originals.get(this.cur);
+    if (orig === undefined) {
+      return;
+    }
+    await this.pushUndo();
+    writeBytes(this.pageFiles[this.cur], orig);
+    await this.loadPage();
+    promptAction.showToast({ message: '本页已重置为原图' });
+  }
+
+  /** 前后对比：切换显示原图 */
+  private async opCompare(): Promise<void> {
+    if (this.compareOn) {
+      this.compareOn = false;
+      if (this.comparePm !== null) {
+        this.comparePm.release();
+        this.comparePm = null;
+      }
+      return;
+    }
+    const orig = this.originals.get(this.cur);
+    if (orig === undefined) {
+      return;
+    }
+    try {
+      const pm = await rgbaToPixelMap(orig, this.imgW, this.imgH);
+      this.comparePm = pm;
+      this.compareOn = true;
+    } catch (e) {
+      promptAction.showToast({ message: '对比加载失败' });
+    }
+    this.refreshTick++;
+  }
+
+  /** 保存当前页：仅导出正在编辑的页 */
+  private async opExportCurrentPage(): Promise<void> {
+    this.busy = true;
+    try {
+      const ctx = getContext(this);
+      const dir = ctx.filesDir + '/exports';
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+      const name = this.safeFileName(this.title) + '_第' + (this.cur + 1) + '页.jpg';
+      fs.copyFileSync(this.pageFiles[this.cur], dir + '/' + name);
+      let saved = false;
+      try {
+        const docPicker = new picker.DocumentViewPicker(ctx);
+        const opts: picker.DocumentSaveOptions = { newFileNames: [name] };
+        const uris = await docPicker.save(opts);
+        if (uris.length > 0) {
+          const bytes = readBytes(this.pageFiles[this.cur]);
+          const f = fs.openSync(uris[0],
+            fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+          fs.writeSync(f.fd, bytes.buffer);
+          fs.closeSync(f.fd);
+          saved = true;
+        }
+      } catch (e) {
+        console.error('保存当前页失败: ' + JSON.stringify(e));
+      }
+      promptAction.showToast({
+        message: saved ? '已保存当前页：' + name : '已导出当前页到：' + dir
+      });
+    } catch (e) {
+      promptAction.showToast({ message: '导出失败：' + JSON.stringify(e) });
+    }
+    this.busy = false;
+    this.refreshTick++;
+  }
+
+  /** 把拖动的批注图形栅格化到页面 */
+  private async commitAnnoShape(): Promise<void> {
+    if (this.rgbaCache === null || this.annoPts.length < 2) {
+      this.annoPts = [];
+      return;
+    }
+    this.busy = true;
+    try {
+      await this.pushUndo();
+      const out = this.rgbaCache.slice();
+      const a = this.annoPts[0];
+      const b = this.annoPts[this.annoPts.length - 1];
+      if (this.annoMode === 'pen') {
+        drawAnnoFreehand(out, this.imgW, this.imgH, this.annoPts,
+          this.annoColor, this.annoWidth);
+      } else if (this.annoMode === 'line' || this.annoMode === 'arrow') {
+        drawAnnoLine(out, this.imgW, this.imgH,
+          Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y),
+          this.annoColor, this.annoWidth, this.annoMode === 'arrow');
+      } else if (this.annoMode === 'rect') {
+        drawAnnoRect(out, this.imgW, this.imgH,
+          Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y),
+          this.annoColor, this.annoWidth);
+      } else if (this.annoMode === 'ellipse') {
+        drawAnnoEllipse(out, this.imgW, this.imgH,
+          Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y),
+          this.annoColor, this.annoWidth);
+      } else {
+        this.annoPts = [];
+        return;
+      }
+      await this.afterEdit(out, this.imgW, this.imgH);
+    } catch (e) {
+      promptAction.showToast({ message: '批注失败：' + JSON.stringify(e) });
+    }
+    this.annoPts = [];
+    this.busy = false;
+    this.refreshTick++;
+    this.redrawLater();
+  }
+
+  /** 批注写字：隐藏 Canvas 渲染文字（系统字体，支持中文）后合成到页面 */
+  private async placeAnnoText(ix: number, iy: number): Promise<void> {
+    if (this.rgbaCache === null || !this.annoReady || this.annoText.length === 0) {
+      return;
+    }
+    this.busy = true;
+    try {
+      await this.pushUndo();
+      const fontSize = Math.max(18, Math.min(120, Math.round(this.imgH * 0.028)));
+      const colors: string[] = ['#000000', '#D52D2D', '#2563EB', '#168A4F', '#F08A1E'];
+      const ctx = this.annoCtx;
+      ctx.clearRect(0, 0, 900, 300);
+      ctx.font = fontSize + 'px sans-serif';
+      ctx.fillStyle = colors[Math.max(0, Math.min(4, this.annoColor))];
+      ctx.fillText(this.annoText, 10, fontSize + 12);
+      const tw = Math.min(880, Math.ceil(ctx.measureText(this.annoText).width) + 20);
+      const th = Math.min(300, Math.ceil(fontSize * 1.6) + 16);
+      const data = ctx.getImageData(10, 0, tw, th);
+      const src = data.data;
+      const out = this.rgbaCache.slice();
+      const ox = Math.max(0, Math.min(this.imgW - tw, Math.round(ix - tw / 2)));
+      const oy = Math.max(0, Math.min(this.imgH - th, Math.round(iy - th / 2)));
+      for (let y = 0; y < th; y++) {
+        for (let x = 0; x < tw; x++) {
+          const t = (y * tw + x) * 4;
+          const alpha = src[t + 3] / 255.0;
+          if (alpha <= 0) {
+            continue;
+          }
+          const o = ((oy + y) * this.imgW + (ox + x)) * 4;
+          for (let c = 0; c < 3; c++) {
+            out[o + c] = Math.round(src[t + c] * alpha + out[o + c] * (1 - alpha));
+          }
+        }
+      }
+      await this.afterEdit(out, this.imgW, this.imgH);
+      promptAction.showToast({ message: '已添加批注文字' });
+    } catch (e) {
+      promptAction.showToast({ message: '写字失败：' + JSON.stringify(e) });
     }
     this.busy = false;
     this.refreshTick++;
@@ -315,6 +622,8 @@ struct Edit {
         await importUriToJpegFile(result.photoUris[i], dest);
         this.pageFiles.splice(this.cur + 1 + i, 0, dest);
       } catch (e) {
+        console.error('加页导入失败: ' + JSON.stringify(e));
+        promptAction.showToast({ message: '第 ' + (i + 1) + ' 张导入失败：' + JSON.stringify(e) });
       }
     }
     this.cur = this.cur + 1;
@@ -340,7 +649,7 @@ struct Edit {
       await this.loadPage();
     } catch (e) {
       console.error('拍照加页失败: ' + JSON.stringify(e));
-      promptAction.showToast({ message: '拍照失败' });
+      promptAction.showToast({ message: '拍照失败：' + JSON.stringify(e) });
     }
   }
 
@@ -522,7 +831,33 @@ struct Edit {
   }
 
   /** 点击预览区放置签名或印章 */
+  /** 手势/点击坐标 → 页面像素坐标 */
+  private imgPtFromEvent(e: GestureEvent): Pt {
+    const lx = e.fingerList.length > 0 ? e.fingerList[0].localX : 0;
+    const ly = e.fingerList.length > 0 ? e.fingerList[0].localY : 0;
+    const dw = this.dispW();
+    const dh = this.dispH();
+    const left = (this.previewW - dw) / 2;
+    const top = (this.previewH - dh) / 2;
+    const x = Math.max(0, Math.min(this.imgW - 1, (lx - left) / this.dispScale()));
+    const y = Math.max(0, Math.min(this.imgH - 1, (ly - top) / this.dispScale()));
+    const p: Pt = { x: x, y: y };
+    return p;
+  }
+
   private onPreviewClick(x: number, y: number): void {
+    // 批注写字：点选放置
+    if (this.annoMode === 'text' && !this.busy && this.rgbaCache !== null &&
+      !this.hasPendingSig && !this.hasPendingSeal) {
+      const dw = this.dispW();
+      const dh = this.dispH();
+      const left = (this.previewW - dw) / 2;
+      const top = (this.previewH - dh) / 2;
+      const ix = Math.max(0, Math.min(this.imgW - 1, (x - left) / this.dispScale()));
+      const iy = Math.max(0, Math.min(this.imgH - 1, (y - top) / this.dispScale()));
+      this.placeAnnoText(ix, iy);
+      return;
+    }
     const seal = this.pendingSeal;
     const sig = this.pendingSig;
     if ((seal === null && sig === null) || this.busy || this.rgbaCache === null) {
@@ -621,6 +956,13 @@ struct Edit {
       return;
     }
     this.cur = i;
+    this.compareOn = false;
+    this.filterName = '原图';
+    this.shadowStrength = 0;
+    if (this.comparePm !== null) {
+      this.comparePm.release();
+      this.comparePm = null;
+    }
     this.loadPage();
   }
 
@@ -730,6 +1072,11 @@ struct Edit {
     this.refreshTick++;
   }
 
+  private askAnnoText(): void {
+    this.annoTextInput = this.annoText;
+    this.showTextDialog = true;
+  }
+
   private editTitle(): void {
     AlertDialog.show({
       title: '修改标题',
@@ -778,7 +1125,7 @@ struct Edit {
     }
     const w = this.dispW();
     const h = this.dispH();
-    ctx.strokeStyle = '#4C9EFF';
+    ctx.strokeStyle = '#FFB300';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(this.corners[0].x * w, this.corners[0].y * h);
@@ -789,7 +1136,7 @@ struct Edit {
     ctx.stroke();
     for (let i = 0; i < 4; i++) {
       const c = this.corners[i];
-      ctx.fillStyle = i === this.dragIndex ? '#4C9EFF' : '#FFFFFF';
+      ctx.fillStyle = i === this.dragIndex ? '#FFB300' : '#FFFFFF';
       ctx.beginPath();
       ctx.arc(c.x * w, c.y * h, i === this.dragIndex ? 11 : 8, 0, Math.PI * 2);
       ctx.fill();
@@ -813,12 +1160,62 @@ struct Edit {
   toolBtn(label: string, action: () => void) {
     Button(label)
       .fontSize(13)
-      .fontColor(Color.White)
-      .backgroundColor('#334257')
+      .fontColor('#3A414B')
+      .backgroundColor('#F2F4F7')
       .height(36)
       .padding({ left: 12, right: 12 })
       .onClick(() => {
         action();
+      })
+  }
+
+  /** 布丁式滤镜 chip：选中黄底白字 */
+  @Builder
+  filterChip(name: string) {
+    Text(name)
+      .fontSize(13)
+      .fontColor(this.filterName === name ? Color.White : '#3A414B')
+      .fontWeight(this.filterName === name ? FontWeight.Medium : FontWeight.Normal)
+      .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+      .borderRadius(16)
+      .backgroundColor(this.filterName === name ? MAIN_YELLOW : '#F2F4F7')
+      .onClick(() => {
+        this.opFilter(name);
+      })
+  }
+
+  /** 去阴影 chip：关/轻/中/强 */
+  @Builder
+  shadowChip(strength: number, label: string) {
+    Text(label)
+      .fontSize(13)
+      .fontColor(this.shadowStrength === strength ? Color.White : '#3A414B')
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(16)
+      .backgroundColor(this.shadowStrength === strength ? TEXT_MAIN : '#F2F4F7')
+      .onClick(() => {
+        this.opShadow(strength);
+      })
+  }
+
+  /** 批注模式 chip */
+  @Builder
+  annoChip(mode: string, label: string) {
+    Text(label)
+      .fontSize(13)
+      .fontColor(this.annoMode === mode ? Color.White : '#3A414B')
+      .fontWeight(this.annoMode === mode ? FontWeight.Medium : FontWeight.Normal)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(16)
+      .backgroundColor(this.annoMode === mode ? MAIN_YELLOW : '#F2F4F7')
+      .onClick(() => {
+        this.annoPts = [];
+        if (mode === 'text') {
+          this.askAnnoText();
+        } else {
+          this.annoMode = mode;
+        }
+        this.refreshTick++;
       })
   }
 
@@ -831,13 +1228,13 @@ struct Edit {
             Text(this.title)
               .fontSize(16)
               .fontWeight(FontWeight.Bold)
-              .fontColor(Color.White)
+              .fontColor(TEXT_MAIN)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('第 ' + (this.cur + 1) + '/' + this.pageFiles.length + ' 页 · ' +
               this.imgW + '×' + this.imgH)
               .fontSize(10)
-              .fontColor('#D8E4F8')
+              .fontColor(TEXT_SUB)
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
@@ -848,7 +1245,7 @@ struct Edit {
           Select(this.catOptions())
             .selected(this.catIndex())
             .value(this.category)
-            .fontColor(Color.White)
+            .fontColor(TEXT_MAIN)
             .font({ size: 13 })
             .height(34)
             .margin({ left: 8 })
@@ -859,7 +1256,7 @@ struct Edit {
           Button('保存归档')
             .fontSize(13)
             .fontColor(Color.White)
-            .backgroundColor('#1E62D8')
+            .backgroundColor(MAIN_YELLOW)
             .height(34)
             .margin({ left: 8 })
             .onClick(() => {
@@ -867,8 +1264,8 @@ struct Edit {
             })
           Button('PDF')
             .fontSize(13)
-            .fontColor(Color.White)
-            .backgroundColor('#E5484D')
+            .fontColor('#E5484D')
+            .backgroundColor('#FDECEC')
             .height(34)
             .margin({ left: 6 })
             .onClick(() => {
@@ -878,7 +1275,7 @@ struct Edit {
         .width('100%')
         .height(56)
         .padding({ left: 12, right: 12 })
-        .backgroundColor('#2F7CF6')
+        .backgroundColor(Color.White)
         .alignItems(VerticalAlign.Center)
 
         // 页面缩略图条
@@ -891,7 +1288,7 @@ struct Edit {
                 .objectFit(ImageFit.Cover)
                 .borderRadius(6)
                 .border({ width: i === this.cur ? 2 : 1,
-                  color: i === this.cur ? '#4C9EFF' : '#5A6B80' })
+                  color: i === this.cur ? '#FFB300' : '#5A6B80' })
                 .onClick(() => {
                   this.opSwitchPage(i);
                 })
@@ -901,13 +1298,13 @@ struct Edit {
         .scrollable(ScrollDirection.Horizontal)
         .width('100%')
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-        .backgroundColor('#222A38')
+        .backgroundColor('#14171C')
 
         // 主预览区
         Stack() {
           if (this.pm !== null) {
             Column() {
-              Image(this.pm)
+              Image(this.compareOn && this.comparePm !== null ? this.comparePm : this.pm)
                 .width(this.dispW())
                 .height(this.dispH())
             }
@@ -928,8 +1325,8 @@ struct Edit {
                   .width(28)
                   .height(28)
                   .borderRadius(14)
-                  .backgroundColor(i === this.dragIndex ? '#4C9EFF' : '#FFFFFF')
-                  .border({ width: 2, color: '#2F7CF6' })
+                  .backgroundColor(i === this.dragIndex ? '#FFB300' : '#FFFFFF')
+                  .border({ width: 2, color: '#E09E00' })
                   .position({
                     x: (this.previewW - this.dispW()) / 2 + c.x * this.dispW() - 14,
                     y: (this.previewH - this.dispH()) / 2 + c.y * this.dispH() - 14
@@ -966,7 +1363,7 @@ struct Edit {
               LoadingProgress()
                 .width(48)
                 .height(48)
-                .color('#4C9EFF')
+                .color('#FFB300')
             }
             .width('100%')
             .height('100%')
@@ -983,15 +1380,30 @@ struct Edit {
                 .fontColor(Color.White)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                 .borderRadius(16)
-                .backgroundColor('#CC2F7CF6')
+                .backgroundColor('#CCFFB300')
             }
             .width('100%')
             .justifyContent(FlexAlign.Center)
             .position({ x: 0, y: 10 })
           }
+          if (this.annoMode !== '' && !this.hasPendingSig && !this.hasPendingSeal) {
+            Row() {
+              Text(this.annoMode === 'text'
+                ? '点击页面放置批注文字'
+                : '在页面拖动绘制批注（再点「批注」退出）')
+                .fontSize(12)
+                .fontColor(Color.White)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(16)
+                .backgroundColor('#CCFFB300')
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
+            .position({ x: 0, y: 44 })
+          }
         }
         .layoutWeight(1)
-        .backgroundColor('#1C2230')
+        .backgroundColor('#14171C')
         .onAreaChange((_old: Area, now: Area) => {
           const w = now.width as number;
           const h = now.height as number;
@@ -1001,31 +1413,142 @@ struct Edit {
         .onClick((e: ClickEvent) => {
           this.onPreviewClick(e.x, e.y);
         })
+        .gesture(PanGesture()
+          .onActionStart((e: GestureEvent) => {
+            if (this.annoMode === '' || this.annoMode === 'text' ||
+              this.hasPendingSig || this.hasPendingSeal) {
+              return;
+            }
+            const p = this.imgPtFromEvent(e);
+            if (this.annoMode === 'pen') {
+              this.annoPts = [p];
+            } else {
+              this.annoPts = [p, p];
+            }
+          })
+          .onActionUpdate((e: GestureEvent) => {
+            if (this.annoMode === '' || this.annoMode === 'text' ||
+              this.annoPts.length === 0) {
+              return;
+            }
+            if (this.annoMode === 'pen') {
+              this.annoPts.push(this.imgPtFromEvent(e));
+            } else {
+              this.annoPts[1] = this.imgPtFromEvent(e);
+            }
+          })
+          .onActionEnd(() => {
+            if (this.annoMode !== '' && this.annoMode !== 'text' &&
+              this.annoPts.length >= 2) {
+              this.commitAnnoShape();
+            }
+          }))
       }
       .width('100%')
       .height('100%')
 
-      // 底部工具条
+      // 底部工具区（白色圆角）：滤镜+去阴影行 / 批注条 / 矫正行 / 编辑保存行（桌面工作台同款）
       Column() {
+        // 第一行：图像滤镜 + 去阴影
+        Scroll() {
+          Row({ space: 6 }) {
+            this.filterChip('原图')
+            this.filterChip('增强')
+            this.filterChip('柔和')
+            this.filterChip('增亮')
+            this.filterChip('灰度')
+            this.filterChip('黑白')
+            Divider().vertical(true).height(20).color('#E2E6EC').margin({ left: 2, right: 2 })
+            Text('去阴影')
+              .fontSize(12)
+              .fontColor(TEXT_SUB)
+              .fontWeight(FontWeight.Medium)
+            this.shadowChip(0, '关')
+            this.shadowChip(15, '轻')
+            this.shadowChip(30, '中')
+            this.shadowChip(55, '强')
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 8 })
+
+        // 批注条（点「批注」后显示）
+        if (this.showAnnoBar) {
+          Scroll() {
+            Row({ space: 6 }) {
+              this.annoChip('text', '写字')
+              this.annoChip('pen', '画笔')
+              this.annoChip('line', '直线')
+              this.annoChip('arrow', '箭头')
+              this.annoChip('rect', '矩形')
+              this.annoChip('ellipse', '椭圆')
+              Divider().vertical(true).height(20).color('#E2E6EC').margin({ left: 2, right: 2 })
+              ForEach(['#000000', '#D52D2D', '#2563EB', '#168A4F', '#F08A1E'],
+                (c: string, ci: number) => {
+                  Column()
+                    .width(24)
+                    .height(24)
+                    .borderRadius(12)
+                    .backgroundColor(c)
+                    .border({ width: this.annoColor === ci ? 3 : 1,
+                      color: this.annoColor === ci ? TEXT_MAIN : Color.White })
+                    .onClick(() => {
+                      this.annoColor = ci;
+                      this.annoTick++;
+                    })
+                }, (c: string, ci: number) => c + '_' + this.annoTick)
+              Text('线宽 ' + this.annoWidth)
+                .fontSize(11)
+                .fontColor(TEXT_SUB)
+                .width(64)
+              Slider({ value: this.annoWidth, min: 2, max: 16, step: 1 })
+                .width(110)
+                .trackColor('#E2E6EC')
+                .selectedColor(MAIN_YELLOW)
+                .onChange((v: number) => {
+                  this.annoWidth = Math.round(v);
+                  this.annoTick++;
+                })
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 6 })
+        }
+
+        // 第二行：校直/矫正 + 对比 + 重置 + 页管理
         Scroll() {
           Row({ space: 8 }) {
-            this.toolBtn('自动四角', () => {
+            this.toolBtn('自动检测', () => {
               this.opDetect();
+            })
+            this.toolBtn('校直', () => {
+              this.opDeskew();
+            })
+            this.toolBtn('展平', () => {
+              this.opDewarp();
             })
             this.toolBtn('拉正', () => {
               this.opWarp();
             })
-            this.toolBtn('左转', () => {
+            this.toolBtn('90°', () => {
               this.opRotate(3);
             })
-            this.toolBtn('右转', () => {
-              this.opRotate(1);
+            this.toolBtn('180°', () => {
+              this.opRotate(2);
             })
-            this.toolBtn('增强', () => {
-              this.opEnhance();
+            this.toolBtn('去背景', () => {
+              this.opRemoveBg();
             })
-            this.toolBtn('黑白', () => {
-              this.opBinarize();
+            this.toolBtn('一键处理', () => {
+              this.opAutoFix();
+            })
+            this.toolBtn(this.compareOn ? '退出对比' : '前后对比', () => {
+              this.opCompare();
+            })
+            this.toolBtn('重置本页', () => {
+              this.opReset();
             })
             this.toolBtn('撤销', () => {
               this.opUndo();
@@ -1033,32 +1556,117 @@ struct Edit {
             this.toolBtn('删页', () => {
               this.opDelete();
             })
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 6 })
+
+        // 第三行：编辑/盖章 + 保存
+        Scroll() {
+          Row({ space: 8 }) {
+            this.toolBtn('识别文字', () => {
+              this.opOcr();
+            })
+            this.toolBtn(this.showAnnoBar ? '退出批注' : '批注', () => {
+              this.showAnnoBar = !this.showAnnoBar;
+              if (!this.showAnnoBar) {
+                this.annoMode = '';
+              }
+              this.refreshTick++;
+            })
+            this.toolBtn(this.hasPendingSig ? '取消签名' : '签字', () => {
+              this.opSignature();
+            })
+            this.toolBtn(this.hasPendingSeal ? '取消印章' : '盖章', () => {
+              this.opSeal();
+            })
             this.toolBtn('拍照加页', () => {
               this.opCameraAdd();
             })
             this.toolBtn('相册加页', () => {
               this.opAddPage();
             })
-            this.toolBtn('识别文字', () => {
-              this.opOcr();
+            this.toolBtn('保存PDF', () => {
+              this.opExportPdf();
             })
-            this.toolBtn(this.hasPendingSig ? '取消签名' : '签名', () => {
-              this.opSignature();
+            this.toolBtn('保存当前页', () => {
+              this.opExportCurrentPage();
             })
-            this.toolBtn(this.hasPendingSeal ? '取消印章' : '印章', () => {
-              this.opSeal();
-            })
-            this.toolBtn('存图片', () => {
+            this.toolBtn('导出图片', () => {
               this.opExportImages();
             })
           }
         }
         .scrollable(ScrollDirection.Horizontal)
-        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .padding({ left: 12, right: 12, top: 6, bottom: 8 })
       }
       .width('100%')
-      .backgroundColor('#222A38')
+      .backgroundColor(Color.White)
+      .borderRadius({ topLeft: 16, topRight: 16 })
       .alignItems(HorizontalAlign.Start)
+
+      // 批注文字渲染用隐藏画布（系统字体，支持中文）
+      Canvas(this.annoCtx)
+        .width(900)
+        .height(300)
+        .onReady(() => {
+          this.annoReady = true;
+        })
+        .position({ x: -1000, y: -400 })
+
+      // 批注文字输入浮层
+      if (this.showTextDialog) {
+        Column() {
+          Column() {
+            Text('批注文字')
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(TEXT_MAIN)
+            TextInput({ placeholder: '输入要写到页面上的文字', text: this.annoTextInput })
+              .height(44)
+              .fontSize(15)
+              .margin({ top: 12 })
+              .onChange((v: string) => {
+                this.annoTextInput = v;
+              })
+            Row({ space: 12 }) {
+              Button('取消')
+                .fontColor(TEXT_MAIN)
+                .backgroundColor('#F2F4F7')
+                .layoutWeight(1)
+                .height(42)
+                .onClick(() => {
+                  this.showTextDialog = false;
+                })
+              Button('确定')
+                .fontColor(Color.White)
+                .backgroundColor(MAIN_YELLOW)
+                .layoutWeight(1)
+                .height(42)
+                .onClick(() => {
+                  this.annoText = this.annoTextInput.trim();
+                  this.showTextDialog = false;
+                  if (this.annoText.length > 0) {
+                    this.annoMode = 'text';
+                  }
+                  this.refreshTick++;
+                })
+            }
+            .width('100%')
+            .margin({ top: 14 })
+          }
+          .padding(20)
+          .borderRadius(16)
+          .backgroundColor(Color.White)
+          .width('84%')
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#80000000')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
 
       // 手写签名板浮层
       if (this.showSigPad) {
@@ -1107,7 +1715,7 @@ struct Edit {
               })
             Button('确定')
               .fontColor(Color.White)
-              .backgroundColor('#2F7CF6')
+              .backgroundColor(MAIN_YELLOW)
               .layoutWeight(1)
               .height(44)
               .onClick(() => {
@@ -1126,7 +1734,7 @@ struct Edit {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#1C2230')
+    .backgroundColor('#14171C')
     .alignContent(Alignment.Bottom)
   }
 }

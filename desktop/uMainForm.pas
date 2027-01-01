@@ -124,6 +124,8 @@ type
     procedure BtnZoomInClick(Sender: TObject);
     procedure BtnZoomOutClick(Sender: TObject);
     procedure FormDropFiles(Sender: TObject; const FileNames: array of string);
+    procedure WorkFormDropFiles(Sender: TObject; const FileNames: array of string);
+    procedure DropFilesToArchive(APaths: TStringList);
     procedure MenuItemAboutClick(Sender: TObject);
     procedure MenuItemExitClick(Sender: TObject);
     procedure PageListClick(Sender: TObject);
@@ -189,6 +191,7 @@ type
     FSelectedCat: string;
     FSelArchIdx: Integer;
     FHoverCard: Integer;
+    FDocMenu: TPopupMenu;
     FEmptyBtnR: TRect;
     FEmptyHover: Boolean;
     FFromArchive: Boolean;
@@ -297,6 +300,17 @@ type
     procedure PhoneNewDocClick(Sender: TObject);
     procedure HandleUnhandledException(Sender: TObject; E: Exception);
     procedure OpenArchivedDoc(AIndex: Integer);
+    { 归档右键菜单：转存格式与发送（微信/QQ/钉钉/剪贴板） }
+    procedure ShowDocContextMenu(const AScreenPos: TPoint);
+    procedure MenuOpenDocClick(Sender: TObject);
+    procedure MenuExportFormatClick(Sender: TObject);
+    procedure MenuSendToClick(Sender: TObject);
+    procedure MenuOpenFolderClick(Sender: TObject);
+    function BuildExportPages(AExt: string; const ADir: string): Integer;
+    function ExportArchivedPdfCopy(out AOutPath: string): Boolean;
+    function CopyFilesToClipboard(const AFiles: TStringArray): Boolean;
+    function FindAppExe(const AAppName: string): string;
+    procedure SendDocToApp(const AAppName: string);
     function DefaultDocTitle: string;
     function AutoFixPage(AP: TScanPage; const ABase: TCorrectionSettings;
       out ASag: Double): Boolean;
@@ -365,7 +379,17 @@ implementation
 
 uses
   IntfGraphics, uPdfium, LCLIntf, LCLType, Clipbrd, fpreadpng, IniFiles,
-  StrUtils, Printers, PrintersDlgs, uInvoice;
+  StrUtils, Printers, PrintersDlgs, uInvoice, Registry, FileUtil;
+
+{ Windows API 直调声明（避免引入整个 Windows 单元遮蔽 Types.Point 等标识符） }
+{$IFDEF MSWINDOWS}
+const
+  SW_SHOWNORMAL = 1;
+
+function _ShellExecuteW(hWnd: LongInt; Operation, FileName, Parameters,
+  Directory: PWideChar; ShowCmd: LongInt): LongInt; stdcall;
+  external 'shell32' name 'ShellExecuteW';
+{$ENDIF}
 
 const
   HandleRadius = 8;
@@ -2389,6 +2413,8 @@ begin
   FWorkForm.KeyPreview := True;
   FWorkForm.OnKeyDown := @WorkFormKeyDown;
   FWorkForm.OnClose := @WorkFormClose;
+  FWorkForm.AllowDropFiles := True;
+  FWorkForm.OnDropFiles := @WorkFormDropFiles;
 
   FWorkStatus := TStatusBar.Create(FWorkForm);
   FWorkStatus.Parent := FWorkForm;
@@ -2875,8 +2901,8 @@ begin
     if FSelectedCat = '' then
     begin
       S1 := '归档库还是空的';
-      S2 := '点击下方按钮导入 PDF / 图片，或直接把文件拖到窗口';
-      S3 := '校直后点「保存并归档」，会自动分到 证明 / 合同 / 发票 / 证件 / 其他';
+      S2 := '把 PDF / 图片直接拖到窗口，即可自动校正并归类存档';
+      S3 := '点「导入 PDF / 图片」进入工作台精修，再点右上角「保存并归档」';
     end
     else
     begin
@@ -3065,6 +3091,18 @@ procedure TMainForm.ArchiveBoxMouseDown(Sender: TObject; Button: TMouseButton;
 var
   K: Integer;
 begin
+  if Button = mbRight then
+  begin
+    // 右键：选中卡片并弹出「转存格式 / 发送」菜单
+    if Length(FFilteredIdx) = 0 then Exit;
+    K := ArchiveCardAt(X, Y);
+    if K < 0 then Exit;
+    FSelArchIdx := FFilteredIdx[K];
+    UpdateArchiveButtons;
+    ArchiveBox.Invalidate;
+    ShowDocContextMenu(ArchiveBox.ClientToScreen(Point(X, Y)));
+    Exit;
+  end;
   if Button <> mbLeft then Exit;
   if Length(FFilteredIdx) = 0 then
   begin
@@ -3511,6 +3549,362 @@ begin
     [FArchiveDocs[AIndex].Title, FDoc.PageCount]));
 end;
 
+{ ========== 归档右键菜单：转存格式 / 发送 ========== }
+
+type
+  TDropFilesRec = packed record
+    pFiles: DWORD;
+    pt: TPoint;
+    fNC: LongBool;
+    fWide: LongBool;
+  end;
+
+const
+  ClipFmtHDrop = 15; // CF_HDROP
+
+procedure TMainForm.ShowDocContextMenu(const AScreenPos: TPoint);
+var
+  M, Sub, SubSend: TMenuItem;
+
+  procedure AddItem(AParent: TMenuItem; const ACaption: string; AHandler: TNotifyEvent);
+  var
+    It: TMenuItem;
+  begin
+    It := TMenuItem.Create(FDocMenu);
+    It.Caption := ACaption;
+    It.OnClick := AHandler;
+    AParent.Add(It);
+  end;
+
+begin
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  if FDocMenu = nil then
+    FDocMenu := TPopupMenu.Create(Self);
+  FDocMenu.Items.Clear;
+
+  M := TMenuItem.Create(FDocMenu);
+  M.Caption := '打开文档';
+  M.OnClick := @MenuOpenDocClick;
+  FDocMenu.Items.Add(M);
+
+  Sub := TMenuItem.Create(FDocMenu);
+  Sub.Caption := '转存格式为…';
+  AddItem(Sub, 'JPG 图片（逐页导出）', @MenuExportFormatClick);
+  AddItem(Sub, 'PNG 图片（逐页导出）', @MenuExportFormatClick);
+  AddItem(Sub, 'BMP 图片（逐页导出）', @MenuExportFormatClick);
+  AddItem(Sub, 'PDF 文档（另存副本）', @MenuExportFormatClick);
+  FDocMenu.Items.Add(Sub);
+
+  SubSend := TMenuItem.Create(FDocMenu);
+  SubSend.Caption := '发送到…';
+  AddItem(SubSend, '微信', @MenuSendToClick);
+  AddItem(SubSend, 'QQ', @MenuSendToClick);
+  AddItem(SubSend, '钉钉', @MenuSendToClick);
+  AddItem(SubSend, '复制文件（在聊天窗口 Ctrl+V 粘贴）', @MenuSendToClick);
+  FDocMenu.Items.Add(SubSend);
+
+  AddItem(FDocMenu.Items, '打开所在文件夹', @MenuOpenFolderClick);
+  AddItem(FDocMenu.Items, '-', nil);
+  AddItem(FDocMenu.Items, '移动分类…', @BtnArchMoveClick);
+  AddItem(FDocMenu.Items, '删除归档', @BtnArchDeleteClick);
+
+  FDocMenu.Popup(AScreenPos.X, AScreenPos.Y);
+end;
+
+procedure TMainForm.MenuOpenDocClick(Sender: TObject);
+begin
+  OpenArchivedDoc(FSelArchIdx);
+end;
+
+function TMainForm.BuildExportPages(AExt: string; const ADir: string): Integer;
+var
+  Doc: TArchiveDoc;
+  Path, Err: string;
+  Tmp: TScanDocument;
+  I, Saved: Integer;
+  Img: TFPCustomImage;
+  Base: string;
+begin
+  Result := 0;
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  Doc := FArchiveDocs[FSelArchIdx];
+  Path := ArchiveDocPdfPath(FRoot, Doc);
+  if not FileExists(Path) then
+  begin
+    ShowMessage('未找到归档 PDF 文件：' + Path);
+    Exit;
+  end;
+  Tmp := TScanDocument.Create;
+  try
+    if not LoadDocument(Path, Tmp, Err) then
+    begin
+      ShowMessage('读取归档文档失败：' + Err);
+      Exit;
+    end;
+    Base := SanitizeFilePart(Doc.Title);
+    if Base = '' then Base := 'scan';
+    Saved := 0;
+    for I := 0 to Tmp.PageCount - 1 do
+    begin
+      Img := Tmp.Page[I].Image;
+      if Img = nil then Continue;
+      if SaveImageAsFile(Img, IncludeTrailingPathDelimiter(ADir) +
+        Base + '_p' + IntToStr(I + 1) + AExt, Err) then
+        Inc(Saved)
+      else
+        ShowMessage('第 ' + IntToStr(I + 1) + ' 页导出失败：' + Err);
+    end;
+    Result := Saved;
+  finally
+    Tmp.Free;
+  end;
+end;
+
+function TMainForm.ExportArchivedPdfCopy(out AOutPath: string): Boolean;
+var
+  Doc: TArchiveDoc;
+  Src: string;
+  Dlg: TSaveDialog;
+begin
+  Result := False;
+  AOutPath := '';
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  Doc := FArchiveDocs[FSelArchIdx];
+  Src := ArchiveDocPdfPath(FRoot, Doc);
+  if not FileExists(Src) then
+  begin
+    ShowMessage('未找到归档 PDF 文件：' + Src);
+    Exit;
+  end;
+  Dlg := TSaveDialog.Create(Self);
+  try
+    Dlg.Title := '转存 PDF 副本';
+    Dlg.InitialDir := GetUserDir;
+    Dlg.FileName := SanitizeFilePart(Doc.Title) + '.pdf';
+    Dlg.Filter := 'PDF 文档 (*.pdf)|*.pdf';
+    if not Dlg.Execute then Exit;
+    try
+      CopyFile(Src, Dlg.FileName, [cffOverwriteFile]);
+      AOutPath := Dlg.FileName;
+      Result := True;
+    except
+      on E: Exception do
+        ShowMessage('转存失败：' + E.Message);
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TMainForm.MenuExportFormatClick(Sender: TObject);
+var
+  S, Ext, Dir: string;
+  Dlg: TSelectDirectoryDialog;
+  N: Integer;
+begin
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  S := (Sender as TMenuItem).Caption;
+  SetStatus('正在转存：' + S + '…');
+  Application.ProcessMessages;
+  if Pos('PDF', S) > 0 then
+  begin
+    if ExportArchivedPdfCopy(Dir) then
+    begin
+      SetStatus('已转存 PDF：' + Dir);
+      ShowMessage('已转存 PDF 到：' + LineEnding + Dir);
+    end
+    else
+      SetStatus('已取消转存');
+    Exit;
+  end;
+  if Pos('JPG', S) > 0 then Ext := '.jpg'
+  else if Pos('PNG', S) > 0 then Ext := '.png'
+  else Ext := '.bmp';
+  Dlg := TSelectDirectoryDialog.Create(Self);
+  try
+    Dlg.Title := '选择保存目录（逐页导出为 ' + UpperCase(Copy(Ext, 2, 10)) + '）';
+    if not Dlg.Execute then
+    begin
+      SetStatus('已取消转存');
+      Exit;
+    end;
+    Dir := Dlg.FileName;
+  finally
+    Dlg.Free;
+  end;
+  N := BuildExportPages(Ext, Dir);
+  if N > 0 then
+  begin
+    SetStatus(Format('已转存 %d 页为 %s 到：%s', [N, UpperCase(Copy(Ext, 2, 10)), Dir]));
+    ShowMessage(Format('已转存 %d 页为 %s 到：' + LineEnding + '%s', [N, UpperCase(Copy(Ext, 2, 10)), Dir]));
+  end
+  else
+    ShowMessage('转存失败：没有可导出的页面');
+end;
+
+function TMainForm.CopyFilesToClipboard(const AFiles: TStringArray): Boolean;
+var
+  WBuf: WideString;
+  DropRec: TDropFilesRec;
+  Buf: array of Byte;
+  I, Sz: Integer;
+begin
+  Result := False;
+  if Length(AFiles) = 0 then Exit;
+  WBuf := '';
+  for I := 0 to High(AFiles) do
+    WBuf := WBuf + UTF8Decode(AFiles[I]) + #0;
+  WBuf := WBuf + #0;
+  Sz := SizeOf(TDropFilesRec) + Length(WBuf) * SizeOf(WideChar);
+  SetLength(Buf, Sz);
+  FillChar(Buf[0], Sz, 0);
+  DropRec.pFiles := SizeOf(TDropFilesRec);
+  DropRec.pt := Point(0, 0);
+  DropRec.fNC := False;
+  DropRec.fWide := True;
+  Move(DropRec, Buf[0], SizeOf(TDropFilesRec));
+  Move(WBuf[1], Buf[SizeOf(TDropFilesRec)], Length(WBuf) * SizeOf(WideChar));
+  Clipboard.Open;
+  try
+    Clipboard.Clear;
+    if Clipboard.AddFormat(ClipFmtHDrop, Buf[0], Sz) then
+      Result := True;
+  finally
+    Clipboard.Close;
+  end;
+end;
+
+function TMainForm.FindAppExe(const AAppName: string): string;
+var
+  Reg: TRegistry;
+  Candidates: TStringArray;
+  I: Integer;
+
+  function TryRegStr(const AKey, AValue: string): string;
+  begin
+    Result := '';
+    Reg := TRegistry.Create(KEY_READ);
+    try
+      Reg.RootKey := HKEY_CURRENT_USER;
+      if Reg.OpenKeyReadOnly(AKey) and Reg.ValueExists(AValue) then
+        Result := IncludeTrailingPathDelimiter(Trim(Reg.ReadString(AValue)));
+    finally
+      Reg.Free;
+    end;
+  end;
+
+  function FirstExisting(const APaths: TStringArray): string;
+  var
+    J: Integer;
+  begin
+    Result := '';
+    for J := 0 to High(APaths) do
+      if FileExists(APaths[J]) then
+        Exit(APaths[J]);
+  end;
+
+begin
+  Result := '';
+  if AAppName = '微信' then
+  begin
+    SetLength(Candidates, 2);
+    Candidates[0] := TryRegStr('Software\Tencent\WeChat', 'InstallPath') + 'WeChat.exe';
+    Candidates[1] := TryRegStr('Software\Tencent\Weixin', 'InstallPath') + 'Weixin.exe';
+    Result := FirstExisting(Candidates);
+    if Result = '' then
+    begin
+      SetLength(Candidates, 4);
+      Candidates[0] := 'C:\Program Files\Tencent\WeChat\WeChat.exe';
+      Candidates[1] := 'C:\Program Files\Tencent\Weixin\Weixin.exe';
+      Candidates[2] := 'C:\Program Files (x86)\Tencent\WeChat\WeChat.exe';
+      Candidates[3] := 'D:\Program Files\Tencent\WeChat\WeChat.exe';
+      Result := FirstExisting(Candidates);
+    end;
+  end
+  else if AAppName = 'QQ' then
+  begin
+    SetLength(Candidates, 3);
+    Candidates[0] := TryRegStr('Software\Tencent\QQ2009', 'Install') + 'QQ.exe';
+    Candidates[1] := 'C:\Program Files\Tencent\QQNT\QQ.exe';
+    Candidates[2] := 'C:\Program Files\Tencent\QQ\Bin\QQ.exe';
+    Result := FirstExisting(Candidates);
+  end
+  else if AAppName = '钉钉' then
+  begin
+    SetLength(Candidates, 4);
+    Candidates[0] := 'C:\Program Files\DingTalk\main\main.exe';
+    Candidates[1] := 'C:\Program Files (x86)\DingTalk\main\main.exe';
+    Candidates[2] := 'C:\Program Files\DingTalk\DingTalk.exe';
+    Candidates[3] := 'D:\Program Files\DingTalk\main\main.exe';
+    Result := FirstExisting(Candidates);
+  end;
+end;
+
+procedure TMainForm.SendDocToApp(const AAppName: string);
+var
+  Doc: TArchiveDoc;
+  PdfPath, Exe: string;
+begin
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  Doc := FArchiveDocs[FSelArchIdx];
+  PdfPath := ArchiveDocPdfPath(FRoot, Doc);
+  if not FileExists(PdfPath) then
+  begin
+    ShowMessage('未找到归档 PDF 文件：' + PdfPath);
+    Exit;
+  end;
+  if not CopyFilesToClipboard([PdfPath]) then
+  begin
+    ShowMessage('文件复制到剪贴板失败');
+    Exit;
+  end;
+  if AAppName = 'clipboard' then
+  begin
+    SetStatus('已复制「' + Doc.Title + '」，在微信/QQ 聊天窗口按 Ctrl+V 粘贴发送');
+    ShowMessage('已复制到剪贴板：' + LineEnding + PdfPath + LineEnding + LineEnding +
+      '在微信 / QQ 的聊天窗口按 Ctrl+V 粘贴后点击发送即可。');
+    Exit;
+  end;
+  Exe := FindAppExe(AAppName);
+  if Exe <> '' then
+  begin
+    {$IFDEF MSWINDOWS}
+    _ShellExecuteW(0, 'open', PWideChar(WideString(Exe)), nil, nil, SW_SHOWNORMAL);
+    {$ENDIF}
+    SetStatus(Format('已复制「%s」并打开%s，在聊天窗口按 Ctrl+V 粘贴发送',
+      [Doc.Title, AAppName]));
+    ShowMessage(Format('已复制文件并打开%s。%s在聊天窗口按 Ctrl+V 粘贴后发送即可。',
+      [AAppName, LineEnding]));
+  end
+  else
+  begin
+    SetStatus(Format('未检测到 %s，文件已复制到剪贴板', [AAppName]));
+    ShowMessage(Format('未检测到本机安装的 %s。%s文件已复制到剪贴板，打开聊天窗口按 Ctrl+V 粘贴即可发送。',
+      [AAppName, LineEnding]));
+  end;
+end;
+
+procedure TMainForm.MenuSendToClick(Sender: TObject);
+var
+  S: string;
+begin
+  if (FSelArchIdx < 0) or (FSelArchIdx > High(FArchiveDocs)) then Exit;
+  S := (Sender as TMenuItem).Caption;
+  if Pos('微信', S) > 0 then
+    SendDocToApp('微信')
+  else if Pos('QQ', S) > 0 then
+    SendDocToApp('QQ')
+  else if Pos('钉钉', S) > 0 then
+    SendDocToApp('钉钉')
+  else
+    SendDocToApp('clipboard');
+end;
+
+procedure TMainForm.MenuOpenFolderClick(Sender: TObject);
+begin
+  BtnArchFolderClick(Sender);
+end;
+
 { ========== 文档导入 ========== }
 
 function TMainForm.LoadWithPassword(const APath: string; ADoc: TScanDocument;
@@ -3657,9 +4051,154 @@ begin
   SL := TStringList.Create;
   try
     for I := 0 to High(FileNames) do SL.Add(FileNames[I]);
+    { 归档库拖入：自动校正并直接归类存档；工作台仍走导入校直流程 }
+    if FCurrentView = pvHome then
+      DropFilesToArchive(SL)
+    else
+      OpenPaths(SL);
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure TMainForm.WorkFormDropFiles(Sender: TObject; const FileNames: array of string);
+var
+  SL: TStringList;
+  I: Integer;
+begin
+  if Length(FileNames) = 0 then Exit;
+  SL := TStringList.Create;
+  try
+    for I := 0 to High(FileNames) do SL.Add(FileNames[I]);
     OpenPaths(SL);
   finally
     SL.Free;
+  end;
+end;
+
+procedure TMainForm.DropFilesToArchive(APaths: TStringList);
+var
+  Doc, Tmp: TScanDocument;
+  I, J, Done, Fail, Tries: Integer;
+  Path, Err, Title, Cat, Src, Pwd: string;
+  NeedPwd, Ok: Boolean;
+  Img: TFPCustomImage;
+  P: TScanPage;
+  Sag: Double;
+  Cats: TStringArray;
+  E: TArchiveDoc;
+  Found: Boolean;
+begin
+  ReadSettings;
+  Doc := TScanDocument.Create;
+  Tmp := TScanDocument.Create;
+  try
+    for I := 0 to APaths.Count - 1 do
+    begin
+      Path := APaths[I];
+      if DirectoryExists(Path) then Continue;
+      if SameText(ExtractFileExt(Path), '.pdf') then
+      begin
+        Ok := LoadPdfDocumentEx(Path, '', Tmp, Err, NeedPwd);
+        Tries := 0;
+        while (not Ok) and NeedPwd and (Tries < 3) do
+        begin
+          Pwd := '';
+          if not InputQuery('需要密码', '该 PDF 已加密，请输入打开密码：' + ExtractFileName(Path), Pwd) then
+            Break;
+          Inc(Tries);
+          Ok := LoadPdfDocumentEx(Path, Pwd, Tmp, Err, NeedPwd);
+        end;
+        if Ok then
+        begin
+          for J := 0 to Tmp.PageCount - 1 do
+            Doc.AddPage(Tmp[J]);
+          Tmp.Pages.Clear; // 页面对象所有权转给 Doc，不释放
+        end
+        else
+          AppendAppLog('拖入归档失败 ' + Path + ': ' + Err);
+      end
+      else if IsSupportedImage(Path) then
+      begin
+        Img := nil;
+        if LoadImageFile(Path, Img, Err) then
+        begin
+          P := TScanPage.Create;
+          try
+            P.Image := Img;
+            P.SourceName := Path;
+            Doc.AddPage(P);
+          except
+            P.Free;
+          end;
+        end
+        else
+          AppendAppLog('拖入归档失败 ' + Path + ': ' + Err);
+      end;
+    end;
+
+    if Doc.PageCount = 0 then
+    begin
+      ShowMessage('拖入的文件中没有可归档的 PDF 或图片');
+      SetStatus('拖入归档：没有可归档的文件');
+      Exit;
+    end;
+
+    { 自动校正后再归档，保证封面缩略图与 PDF 均为校正结果 }
+    ProgressBar.Max := Doc.PageCount;
+    ProgressBar.Position := 0;
+    Done := 0;
+    Fail := 0;
+    for I := 0 to Doc.PageCount - 1 do
+    begin
+      ProgressBar.Position := I;
+      SetStatus(Format('拖入归档：正在自动校正第 %d/%d 页…', [I + 1, Doc.PageCount]));
+      Application.ProcessMessages;
+      if AutoFixPage(Doc[I], FSettings, Sag) then Inc(Done)
+      else Inc(Fail);
+    end;
+    ProgressBar.Position := Doc.PageCount;
+
+    Title := ChangeFileExt(ExtractFileName(APaths[0]), '');
+    if Trim(Title) = '' then Title := '扫描文档';
+    Src := ExtractFileName(ExcludeTrailingPathDelimiter(ExtractFilePath(APaths[0])));
+    Cats := ListCategories(FRoot);
+    Found := False;
+    if FSelectedCat <> '' then
+      for I := 0 to High(Cats) do
+        if SameText(Cats[I], FSelectedCat) then
+        begin
+          Found := True;
+          Break;
+        end;
+    if Found then
+      Cat := FSelectedCat
+    else
+      Cat := SuggestCategory(Src + ' ' + Title, Cats);
+
+    if not AddArchiveDoc(FRoot, Title, Cat, Src, Doc, E, Err) then
+    begin
+      ShowMessage('拖入归档失败：' + Err);
+      SetStatus('拖入归档失败：' + Err);
+      Exit;
+    end;
+
+    FSelectedCat := '';
+    FSelArchIdx := -1;
+    RefreshArchive;
+    for I := 0 to High(FArchiveDocs) do
+      if FArchiveDocs[I].Id = E.Id then
+      begin
+        FSelArchIdx := I;
+        Break;
+      end;
+    UpdateArchiveButtons;
+    ArchiveBox.Invalidate;
+    SetStatus(Format('已拖入归档：%s（%s · v%d · %d 页）',
+      [E.Title, E.Category, E.Version, E.PageCount]));
+  finally
+    Tmp.Free;
+    Doc.Free;
   end;
 end;
 

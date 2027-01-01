@@ -1,5 +1,6 @@
 /**
- * 归档库首页：分类 + 文档卡片网格 + 新建扫描。
+ * 归档库首页（布丁扫描风格）：首页 tab（功能卡 + 最近文档）/ 文档 tab（搜索 + 分类 + 网格）
+ * 底部三键导航：首页 / 中央黄色相机 / 文档。
  */
 import { router, promptAction } from '@kit.ArkUI';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -19,9 +20,24 @@ interface DocCardState {
   date: string;
 }
 
+interface FeatureItem {
+  icon: string;
+  title: string;
+  subtitle: string;
+  color: string;
+  action: number; // 0 拍照扫描 1 拍照+文字提取 2 相册导入 3 即将上线
+}
+
+const MAIN_YELLOW = '#FFB300';
+const DARK_YELLOW = '#F5A400';
+const BG_GRAY = '#F5F6F8';
+const TEXT_MAIN = '#2B2F36';
+const TEXT_SUB = '#8A93A0';
+
 @Entry
 @Component
 struct Index {
+  @State curTab: number = 0;
   @State selectedCat: string = '全部文档';
   @State keyword: string = '';
   @State refreshTick: number = 0;
@@ -67,7 +83,7 @@ struct Index {
 
   private catColor(cat: string): string {
     if (cat === '合同') {
-      return '#2F7CF6';
+      return '#F5A400';
     } else if (cat === '发票') {
       return '#E5A00D';
     } else if (cat === '证明') {
@@ -103,6 +119,7 @@ struct Index {
         files.push(dest);
       } catch (e) {
         console.error('导入失败: ' + JSON.stringify(e));
+        promptAction.showToast({ message: '第 ' + (i + 1) + ' 张导入失败：' + JSON.stringify(e) });
       }
     }
     if (files.length === 0) {
@@ -128,7 +145,7 @@ struct Index {
       await this.openNewDoc([dest]);
     } catch (e) {
       console.error('拍照失败: ' + JSON.stringify(e));
-      promptAction.showToast({ message: '拍照失败' });
+      promptAction.showToast({ message: '拍照失败：' + JSON.stringify(e) });
     }
   }
 
@@ -164,20 +181,217 @@ struct Index {
     }
   }
 
-  build() {
+  private onFeature(item: FeatureItem): void {
+    if (item.action === 0) {
+      this.cameraScan();
+    } else if (item.action === 1) {
+      this.cameraScan();
+    } else if (item.action === 2) {
+      this.newScan();
+    } else {
+      promptAction.showToast({ message: item.title + '即将上线' });
+    }
+  }
+
+  private featuresRow1(): FeatureItem[] {
+    return [
+      { icon: '📄', title: '文档扫描', subtitle: '文档、发票、合同', color: MAIN_YELLOW, action: 0 },
+      { icon: '🔤', title: '文字提取', subtitle: '书刊、截图提取文字', color: '#4C9EFF', action: 1 }
+    ];
+  }
+
+  private featuresRow2(): FeatureItem[] {
+    return [
+      { icon: '🪪', title: '证件扫描', subtitle: '证件、户口本电子版', color: '#1CAA70', action: 3 },
+      { icon: '📊', title: '表格识别', subtitle: '清单、课表转 Excel', color: '#9B6BF3', action: 3 }
+    ];
+  }
+
+  @Builder
+  featureCard(item: FeatureItem) {
     Column() {
-      // 顶栏
-      Row() {
-        Text('竹子扫描')
-          .fontSize(19)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Color.White)
+      Text(item.icon)
+        .fontSize(24)
+        .width(42)
+        .height(42)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(item.color + '24')
+        .borderRadius(12)
+      Text(item.title)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(TEXT_MAIN)
+        .margin({ top: 10 })
+      Text(item.subtitle)
+        .fontSize(11)
+        .fontColor(TEXT_SUB)
+        .maxLines(1)
+        .margin({ top: 2 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding(14)
+    .borderRadius(16)
+    .backgroundColor(Color.White)
+    .shadow({ radius: 10, color: '1E5B6472', offsetX: 3, offsetY: 3 })
+    .layoutWeight(1)
+    .onClick(() => {
+      this.onFeature(item);
+    })
+  }
+
+  @Builder
+  docCard(c: DocCardState) {
+    Column() {
+      Image(c.cover)
+        .width('100%')
+        .layoutWeight(1)
+        .objectFit(ImageFit.Cover)
+        .borderRadius({ topLeft: 12, topRight: 12 })
+      Column() {
+        Text(c.title)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#1F2937')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row() {
+          Text(c.category)
+            .fontSize(10)
+            .fontColor(this.catColor(c.category))
+            .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+            .borderRadius(4)
+            .backgroundColor(this.catColor(c.category) + '1F')
+          Blank()
+          Text(c.pages + '页 · ' + c.date)
+            .fontSize(10)
+            .fontColor('#6B7A8F')
+        }
+        .width('100%')
+        .margin({ top: 4 })
       }
-      .width('100%')
-      .height(56)
-      .padding({ left: 16, right: 16 })
-      .backgroundColor('#2F7CF6')
-      .alignItems(VerticalAlign.Center)
+      .padding(8)
+    }
+    .borderRadius(12)
+    .backgroundColor(Color.White)
+    .shadow({ radius: 2, color: '1A000000', offsetY: 1 })
+    .onClick(() => {
+      this.openDoc(c.id);
+    })
+    .gesture(LongPressGesture().onAction(() => {
+      this.docMenu(c);
+    }))
+  }
+
+  /** 首页 tab：标题 + 四大功能格 + 最近文档 */
+  @Builder
+  homeView() {
+    Scroll() {
+      Column() {
+        Row() {
+          Text('竹子扫描')
+            .fontSize(24)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(TEXT_MAIN)
+          Blank()
+          Row() {
+            Text('🖼').fontSize(14)
+            Text('相册导入')
+              .fontSize(12)
+              .fontColor('#5A6472')
+              .margin({ left: 4 })
+          }
+          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+          .borderRadius(18)
+          .backgroundColor(Color.White)
+          .shadow({ radius: 8, color: '14218A00', offsetY: 2 })
+          .onClick(() => {
+            this.newScan();
+          })
+        }
+        .width('100%')
+
+        Text('让文档井井有条')
+          .fontSize(13)
+          .fontColor(TEXT_SUB)
+          .width('100%')
+          .margin({ top: 2, bottom: 14 })
+
+        Row({ space: 12 }) {
+          ForEach(this.featuresRow1(), (item: FeatureItem) => {
+            this.featureCard(item)
+          }, (item: FeatureItem) => item.title)
+        }
+        .width('100%')
+
+        Row({ space: 12 }) {
+          ForEach(this.featuresRow2(), (item: FeatureItem) => {
+            this.featureCard(item)
+          }, (item: FeatureItem) => item.title)
+        }
+        .width('100%')
+        .margin({ top: 12 })
+
+        Row() {
+          Text('最近文档')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(TEXT_MAIN)
+          Blank()
+          Text('全部 >')
+            .fontSize(12)
+            .fontColor(TEXT_SUB)
+            .onClick(() => {
+              this.curTab = 1;
+            })
+        }
+        .width('100%')
+        .margin({ top: 22, bottom: 10 })
+
+        if (this.cards().length === 0) {
+          Column() {
+            Text('📄').fontSize(44)
+            Text('暂无文档，点下方黄色相机开始扫描')
+              .fontSize(13)
+              .fontColor(TEXT_SUB)
+              .margin({ top: 10 })
+          }
+          .width('100%')
+          .padding({ top: 24, bottom: 32 })
+        } else {
+          Scroll() {
+            Row({ space: 12 }) {
+              ForEach(this.cards().slice(0, 6), (c: DocCardState) => {
+                Column() {
+                  this.docCard(c)
+                }
+                .width(118)
+                .height(160)
+              }, (c: DocCardState) => c.id + '_' + this.refreshTick)
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .width('100%')
+        }
+      }
+      .padding({ left: 16, right: 16, top: 18, bottom: 16 })
+    }
+    .scrollable(ScrollDirection.Vertical)
+    .align(Alignment.Top)
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+  }
+
+  /** 文档 tab：搜索 + 分类 + 网格 */
+  @Builder
+  docsView() {
+    Column() {
+      Text('全部文档（' + this.cards().length + '）')
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(TEXT_MAIN)
+        .width('100%')
+        .padding({ left: 16, top: 14 })
 
       // 搜索框（按标题或 OCR 文本过滤）
       TextInput({ placeholder: '搜索标题或文档内容', text: this.keyword })
@@ -186,7 +400,7 @@ struct Index {
         .backgroundColor(Color.White)
         .borderRadius(20)
         .padding({ left: 16, right: 16 })
-        .margin({ left: 12, right: 12, top: 10 })
+        .margin({ left: 12, right: 12, top: 12 })
         .onChange((v: string) => {
           this.keyword = v;
           this.refreshTick++;
@@ -200,7 +414,7 @@ struct Index {
               .fontSize(14)
               .padding({ left: 14, right: 14, top: 6, bottom: 6 })
               .borderRadius(16)
-              .backgroundColor(this.selectedCat === cat ? '#2F7CF6' : '#F0F3F8')
+              .backgroundColor(this.selectedCat === cat ? MAIN_YELLOW : '#F0F3F8')
               .fontColor(this.selectedCat === cat ? Color.White : '#1F2937')
               .onClick(() => {
                 this.selectedCat = cat;
@@ -219,9 +433,9 @@ struct Index {
           Column() {
             Text('📄')
               .fontSize(48)
-            Text(this.keyword.trim().length > 0 ? '没有匹配的文档' : '暂无文档，点下方「拍照扫描」开始')
+            Text(this.keyword.trim().length > 0 ? '没有匹配的文档' : '暂无文档，点下方黄色相机开始扫描')
               .fontSize(14)
-              .fontColor('#6B7A8F')
+              .fontColor(TEXT_SUB)
               .margin({ top: 12 })
           }
           .width('100%')
@@ -230,44 +444,7 @@ struct Index {
           Grid() {
             ForEach(this.cards(), (c: DocCardState) => {
               GridItem() {
-                Column() {
-                  Image(c.cover)
-                    .width('100%')
-                    .layoutWeight(1)
-                    .objectFit(ImageFit.Cover)
-                    .borderRadius({ topLeft: 12, topRight: 12 })
-                  Column() {
-                    Text(c.title)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Row() {
-                      Text(c.category)
-                        .fontSize(10)
-                        .fontColor(this.catColor(c.category))
-                        .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                        .borderRadius(4)
-                        .backgroundColor(this.catColor(c.category) + '1F')
-                      Blank()
-                      Text(c.pages + '页 · ' + c.date)
-                        .fontSize(10)
-                        .fontColor('#6B7A8F')
-                    }
-                    .width('100%')
-                    .margin({ top: 4 })
-                  }
-                  .padding(8)
-                }
-                .borderRadius(12)
-                .backgroundColor(Color.White)
-                .shadow({ radius: 2, color: '1A000000', offsetY: 1 })
-                .onClick(() => {
-                  this.openDoc(c.id);
-                })
-                .gesture(LongPressGesture().onAction(() => {
-                  this.docMenu(c);
-                }))
+                this.docCard(c)
               }
             }, (c: DocCardState) => c.id + '_' + this.refreshTick)
           }
@@ -279,36 +456,84 @@ struct Index {
         }
       }
       .layoutWeight(1)
-
-      // 底部操作：拍照扫描 / 相册导入
-      Row({ space: 12 }) {
-        Button('拍照扫描')
-          .fontSize(16)
-          .fontColor(Color.White)
-          .backgroundColor('#2F7CF6')
-          .height(48)
-          .borderRadius(24)
-          .layoutWeight(1)
-          .onClick(() => {
-            this.cameraScan();
-          })
-        Button('相册导入')
-          .fontSize(16)
-          .fontColor('#2F7CF6')
-          .backgroundColor('#E3EDFF')
-          .height(48)
-          .borderRadius(24)
-          .layoutWeight(1)
-          .onClick(() => {
-            this.newScan();
-          })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 16 })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#F3F5F9')
+  }
+
+  @Builder
+  barHome() {
+    Column() {
+      Text('🏠').fontSize(22).opacity(this.curTab === 0 ? 1 : 0.5)
+      Text('首页')
+        .fontSize(10)
+        .fontColor(this.curTab === 0 ? DARK_YELLOW : '#9AA6B6')
+        .fontWeight(this.curTab === 0 ? FontWeight.Medium : FontWeight.Normal)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  barDocs() {
+    Column() {
+      Text('📁').fontSize(22).opacity(this.curTab === 1 ? 1 : 0.5)
+      Text('文档')
+        .fontSize(10)
+        .fontColor(this.curTab === 1 ? DARK_YELLOW : '#9AA6B6')
+        .fontWeight(this.curTab === 1 ? FontWeight.Medium : FontWeight.Normal)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Tabs({
+        barPosition: BarPosition.End,
+        index: this.curTab
+      }) {
+        TabContent() {
+          this.homeView()
+        }
+        .backgroundColor(BG_GRAY)
+        .tabBar(this.barHome())
+
+        TabContent() {
+          this.docsView()
+        }
+        .backgroundColor(BG_GRAY)
+        .tabBar(this.barDocs())
+      }
+      .barHeight(64)
+      .backgroundColor(Color.White)
+      .width('100%')
+      .height('100%')
+      .onChange((i: number) => {
+        this.curTab = i;
+        this.refreshTick++;
+      })
+
+      // 中央黄色相机主按钮（悬浮于底栏中缝）
+      Column() {
+        Text('📷')
+          .fontSize(24)
+          .fontColor(Color.White)
+      }
+      .width(54)
+      .height(54)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(27)
+      .linearGradient({ angle: 135, colors: [['#FFC53D', 0], ['#F5A400', 1]] })
+      .shadow({ radius: 10, color: '73FFB300', offsetY: 3 })
+      .margin({ bottom: 20 })
+      .onClick(() => {
+        this.cameraScan();
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(BG_GRAY)
   }
 
   private docMenu(c: DocCardState): void {
@@ -316,16 +541,18 @@ struct Index {
       title: '文档操作',
       message: c.title,
       primaryButton: {
+        value: '打开编辑',
+        fontColor: DARK_YELLOW,
+        action: () => {
+          this.openDoc(c.id);
+        }
+      },
+      secondaryButton: {
         value: '删除',
         fontColor: '#E5484D',
         action: () => {
           store.deleteDoc(c.id);
           this.refreshTick++;
-        }
-      },
-      secondaryButton: {
-        value: '关闭',
-        action: () => {
         }
       }
     });
