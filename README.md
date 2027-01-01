@@ -295,6 +295,11 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - 「文字批注」与「图形划线」合并为单个**「编辑」**按钮（铅笔+纸张图标 `ikEdit`），点击打开「页面编辑 — 写字、画图与划线」窗口：文字 / 直线 / 箭头 / 矩形 / 椭圆 / 自由线六种工具，颜色、字号、线宽可调，支持撤销与清空，一次进入即可同时写字与画图；设置中心「文档工具箱」同步合并为「编辑（写字/画图）」。
 - 第二行为 6 档命名图像滤镜（原图/柔和/增强/增亮/灰度/黑白）与「关/轻/中/强」手动去阴影。
 
+## 应用图标（紫竹主题，2027-01-01）
+
+- 全平台统一为「紫竹」图标：深紫渐变底 + 紫黑立体竹竿与竹节 + 翠绿渐变竹叶 + 香槟金扫描取景角，主图标 1024px，覆盖 Windows `icon.ico`（7 帧 DIB）与 `ScannerIcon.res`、Android mipmap、iOS `AppIcon.appiconset`、HarmonyOS `app_icon.png`。
+- 生成脚本 `_tools\make_bamboo_icon.ps1` 支持 `-Theme green|purple` 与 `-PreviewOnly`（仅输出 `_tools\icon_build\` 预览，不覆盖平台图标）；默认 `green`，当前发布包采用 `purple`。
+
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
