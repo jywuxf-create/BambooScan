@@ -1240,6 +1240,9 @@ end;
 function IsUpsideDown(AImage: TFPCustomImage): Boolean;
 var
   W, H, Stp, X, Y, RedTL, RedOther, TopInk, BotInk, FirstY, LastY, RowInk: Integer;
+  BorderSum, BorderN, BorderLuma, PaperThr, X0, Y0, ColN, RowN: Integer;
+  DarkBg, InPaper: Boolean;
+  ColPaper, RowPaper: array of Integer;
   Thr: Byte;
   C: TFPColor;
   R8, G8, B8: Integer;
@@ -1249,6 +1252,52 @@ begin
   H := AImage.Height;
   Stp := Max(1, W div 300);
   Thr := ComputeInkThreshold(AImage);
+
+  // 深色桌面/暗背景时，Otsu 会把背景当成墨迹，导致误判 180° 倒置。
+  // 先估算四边亮度，若明显偏暗，则只在「邻近亮纸区域」内统计墨迹。
+  BorderSum := 0;
+  BorderN := 0;
+  Y := 0;
+  while Y < H do
+  begin
+    if (Y < Max(1, H div 25)) or (Y >= H - Max(1, H div 25)) then
+    begin
+      X := 0;
+      while X < W do
+      begin
+        Inc(BorderSum, GrayByte(AImage.Colors[X, Y]));
+        Inc(BorderN);
+        Inc(X, Stp);
+      end;
+    end;
+    Inc(Y, Max(1, H div 25));
+  end;
+  BorderLuma := BorderSum div Max(1, BorderN);
+  DarkBg := BorderLuma < 195;
+  PaperThr := Max(180, BorderLuma + 45);
+  if DarkBg then
+  begin
+    ColN := (W + Stp - 1) div Stp;
+    RowN := H;
+    SetLength(ColPaper, ColN);
+    SetLength(RowPaper, RowN);
+    for X := 0 to ColN - 1 do ColPaper[X] := 0;
+    for Y := 0 to RowN - 1 do RowPaper[Y] := 0;
+    for Y := 0 to H - 1 do
+    begin
+      X := 0;
+      while X < W do
+      begin
+        if GrayByte(AImage.Colors[X, Y]) >= PaperThr then
+        begin
+          Inc(RowPaper[Y]);
+          Inc(ColPaper[X div Stp]);
+        end;
+        Inc(X, Stp);
+      end;
+    end;
+  end;
+
   RedTL := 0;
   RedOther := 0;
   TopInk := 0;
@@ -1259,10 +1308,12 @@ begin
   begin
     RowInk := 0;
     X := 0;
+    X0 := 0;
     while X < W do
     begin
       C := AImage.Colors[X, Y];
-      if GrayByte(C) < Thr then
+      InPaper := (not DarkBg) or ((RowPaper[Y] >= 3) and (ColPaper[X0] >= 3));
+      if InPaper and (GrayByte(C) < Thr) then
       begin
         Inc(RowInk);
         if Y < H div 8 then Inc(TopInk);
@@ -1271,12 +1322,13 @@ begin
       R8 := C.Red shr 8;
       G8 := C.Green shr 8;
       B8 := C.Blue shr 8;
-      if (R8 > 120) and (R8 > G8 + 55) and (R8 > B8 + 55) then
+      if InPaper and (R8 > 120) and (R8 > G8 + 55) and (R8 > B8 + 55) then
       begin
         if (X < W div 2) and (Y < H div 2) then Inc(RedTL)
         else Inc(RedOther);
       end;
       Inc(X, Stp);
+      Inc(X0);
     end;
     if RowInk >= 2 then
     begin
