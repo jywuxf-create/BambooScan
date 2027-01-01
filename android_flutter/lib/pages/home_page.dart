@@ -262,7 +262,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 底部导航栏（布丁扫描风格：左 tab + 中央大扫描按钮 + 右 tab）
+  /// 底部导航栏（左 tab + 中央大扫描按钮 + 右 tab）
   Widget _bottomBar() {
     return Container(
       decoration: const BoxDecoration(

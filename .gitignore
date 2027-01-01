@@ -59,6 +59,7 @@ harmonyos/.hvigor/
 harmonyos/oh_modules/
 harmonyos/node_modules/
 harmonyos/local.properties
+harmonyos/.sign/
 !harmonyos/**/*.png
 
 # 共享核心库构建输出

@@ -25,7 +25,7 @@ const
   PC_IMAGE_FORMAT_RGB24  = 0;  // R,G,B 每像素 3 字节
   PC_IMAGE_FORMAT_BGRA32 = 1;  // B,G,R,A 每像素 4 字节
 
-  { 布丁式命名滤镜预设 }
+  { 命名图像滤镜预设 }
   PC_ENHANCE_ORIGINAL  = 0;
   PC_ENHANCE_SOFT      = 1;
   PC_ENHANCE_ENHANCED  = 2;
@@ -263,7 +263,7 @@ function pc_mark_freehand(AImg: Pointer; APoints: PPcPoint; APointCount,
 { 赞助二维码图像（优先程序目录 sponsor_qr.png/jpg，否则内置） }
 function pc_sponsor_qr(out AImg: Pointer; out AErr: PAnsiChar): Integer; cdecl;
 
-{ ---- 图像增强（布丁式去阴影与命名滤镜） ---- }
+{ ---- 图像增强（按需去阴影与命名滤镜） ---- }
 function pc_remove_shadow(AImg: Pointer; AStrength: Integer;
   out AOut: Pointer; out AErr: PAnsiChar): Integer; cdecl;
 function pc_enhance_filter(AImg: Pointer; AFilter, AShadowStrength: Integer;

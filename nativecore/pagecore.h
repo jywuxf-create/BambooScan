@@ -251,7 +251,7 @@ int32_t pc_mark_freehand(PcImage *img, const PcPoint *points, int32_t point_coun
 /* 赞助二维码图像（优先程序目录 sponsor_qr.png/jpg，否则使用内置二维码） */
 int32_t pc_sponsor_qr(PcImage **out_img, char **err);
 
-/* ---- 图像增强（布丁式命名滤镜与按需去阴影） ---- */
+/* ---- 图像增强（命名滤镜与按需去阴影） ---- */
 #define PC_ENHANCE_ORIGINAL  0  /* 原图 */
 #define PC_ENHANCE_SOFT      1  /* 柔和 */
 #define PC_ENHANCE_ENHANCED  2  /* 增强 */

@@ -2,8 +2,8 @@ unit uEnhance;
 
 {$mode objfpc}{$H+}
 
-{ 布丁式文档图像增强：去阴影（背景估计 + 除法归一化 + 中值去噪）
-  与五档命名滤镜（原图 / 柔和 / 增强 / 增亮 / 灰度 / 黑白）。
+{ 文档图像增强：去阴影（背景估计 + 除法归一化 + 中值去噪）
+  与六档命名滤镜（原图 / 柔和 / 增强 / 增亮 / 灰度 / 黑白）。
   仅依赖 FPC fpimage，不依赖 LCL，可供桌面版与共享核心库复用。 }
 
 interface
@@ -21,7 +21,7 @@ type
     efMono        // 黑白（Sauvola 自适应二值化）
   );
 
-{ 独立「去阴影」修复：AStrength 0..100（布丁修复工具箱的去阴影） }
+{ 独立「去阴影」修复：AStrength 0..100 }
 function RemoveShadow(AImage: TFPCustomImage; AStrength: Integer = 70): TFPMemoryImage;
 
 { 命名预设滤镜；AShadowStrength > 0 时先执行去阴影 }
@@ -201,7 +201,7 @@ begin
   MaxFilter1D(Tmp, Small, GH, KR, False, GW);
   Median3x3(Small, GW, GH);
 
-  // 光照已均匀时不强行归一化，避免引入噪点与光晕（布丁「不激进」原则）
+  // 光照已均匀时不强行归一化，避免引入噪点与光晕（轻量不激进原则）
   BL := 255;
   BR := 0;
   for I := 0 to GW * GH - 1 do

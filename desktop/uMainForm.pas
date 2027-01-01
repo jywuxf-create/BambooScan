@@ -212,7 +212,7 @@ type
     FWorkForm: TForm;
     FWorkStatus: TStatusBar;
     FWorkStrip: TPanel;
-    { 布丁式滤镜与手动去阴影（默认不激进：不自动套用去阴影） }
+    { 图像滤镜与手动去阴影（轻量不激进：不自动套用去阴影） }
     FEnhanceBtns: array[TEnhanceFilter] of TFlatButton;
     FShadowBtns: array[0..3] of TFlatButton;
     FActiveFilter: TEnhanceFilter;
@@ -2489,11 +2489,11 @@ begin
   BtnRefine.ActiveTileColor := IBlue;
   BtnRefine.ActiveIconColor := clWhite;
   BtnRefine.OnClick := @BtnRefineClick;
-  { 第二行：布丁式命名滤镜 + 手动去阴影（参照布丁扫描「不激进」原则，默认关闭去阴影） }
+  { 第二行：命名图像滤镜 + 手动去阴影（轻量修复原则，默认关闭去阴影） }
   L := TLabel.Create(Strip);
   L.Parent := Strip;
   L.SetBounds(6, 68, 62, 18);
-  L.Caption := '布丁滤镜';
+  L.Caption := '图像滤镜';
   L.Font.Style := [fsBold];
   L.Font.Height := -11;
   L.Font.Color := ColText;
@@ -2528,7 +2528,7 @@ begin
   L := TLabel.Create(Strip);
   L.Parent := Strip;
   L.SetBounds(660, 68, 420, 18);
-  L.Caption := '参照布丁扫描：滤镜手动切换，去阴影按需轻度修复';
+  L.Caption := '滤镜手动切换，去阴影按需轻度修复，不自动叠加';
   L.Font.Height := -10;
   L.Font.Color := RGBToColor(105, 117, 135);
 
@@ -4538,7 +4538,7 @@ begin
       Desc := Format('去阴影 %d%% + %s滤镜：%dx%d（可随时切换其他档位，不会叠加调色）',
         [AShadow, FilterNames[AFilter], Img.Width, Img.Height])
     else
-      Desc := Format('布丁滤镜「%s」：%dx%d（可随时切换其他档位，不会叠加调色）',
+      Desc := Format('图像滤镜「%s」：%dx%d（可随时切换其他档位，不会叠加调色）',
         [FilterNames[AFilter], Img.Width, Img.Height]);
     ShowFPCImage(Img, Desc);
   except
