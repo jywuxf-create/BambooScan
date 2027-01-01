@@ -81,8 +81,6 @@ type
     HomeSidebar: TPanel;
     HomeSideBottom: TPanel;
     HomeSideHead: TPanel;
-    LabelAppSub: TLabel;
-    LabelAppTitle: TLabel;
     LabelCatTitle: TLabel;
     LabelDocInfo: TLabel;
     LabelHomeSub: TLabel;
@@ -485,6 +483,21 @@ function GdipClosePathFigure(APath: Pointer): Integer; stdcall;
   external 'gdiplus.dll' name 'GdipClosePathFigure';
 function GdipDrawPath(AGraphics, APen, APath: Pointer): Integer; stdcall;
   external 'gdiplus.dll' name 'GdipDrawPath';
+
+{$IFDEF MSWINDOWS}
+const
+  IMAGE_ICON = 1;
+  LR_DEFAULTCOLOR = $0000;
+  DI_NORMAL = $0003;
+function WinLoadImage(AInstance: PtrUInt; AName: PChar; AType: LongWord;
+  ACX, ACY: Integer; AFlags: LongWord): PtrUInt; stdcall;
+  external 'user32.dll' name 'LoadImageA';
+function WinDrawIconEx(ADC: PtrUInt; AX, AY: Integer; AIcon: PtrUInt;
+  ACX, ACY: Integer; AStep: LongWord; ABrush: PtrUInt; AFlags: LongWord): LongInt; stdcall;
+  external 'user32.dll' name 'DrawIconEx';
+function WinDestroyIcon(AIcon: PtrUInt): LongInt; stdcall;
+  external 'user32.dll' name 'DestroyIcon';
+{$ENDIF}
 
 var
   GdiplusToken: PtrUInt = 0;
@@ -1950,10 +1963,6 @@ begin
   PreviewScroll.Color := RGBToColor(226, 231, 239);
   BottomPanel.Color := ColBg;
 
-  LabelAppTitle.Font.Color := ColText;
-  LabelAppSub.ParentFont := False;
-  LabelAppSub.Font.Height := -11;
-  LabelAppSub.Font.Color := ColMuted;
   LabelHomeTitle.Font.Color := ColText;
   LabelHomeTitle.Font.Height := -20;
   LabelCatTitle.Font.Color := ColText;
@@ -2110,59 +2119,42 @@ begin
 end;
 
 procedure TMainForm.LogoBoxPaint(Sender: TObject);
+{$IFDEF MSWINDOWS}
 var
-  C: TCanvas;
-  Pts: array[0..7] of TPoint;
-  K: Integer;
-  A, Rad: Double;
+  HIcon: PtrUInt;
 begin
   if FLogoBox = nil then Exit;
-  C := FLogoBox.Canvas;
-  C.Brush.Style := bsSolid;
-  C.Brush.Color := TopPanel.Color;
-  C.Pen.Style := psClear;
-  C.FillRect(FLogoBox.ClientRect);
-  { 圆角蓝底徽标 }
-  C.Brush.Color := ColAccent;
-  C.RoundRect(0, 0, 36, 36, 20, 20);
-  { 顶部高光 }
-  C.Brush.Color := RGBToColor(96, 160, 252);
-  C.Ellipse(22, 1, 35, 9);
-  { 白色文档卡片 }
-  C.Brush.Color := clWhite;
-  C.RoundRect(8, 7, 24, 28, 6, 6);
-  { 文档内文字线 }
-  C.Pen.Style := psSolid;
-  C.Pen.Color := ColAccent;
-  C.Pen.Width := 2;
-  C.Pen.JoinStyle := pjsRound;
-  C.MoveTo(12, 13); C.LineTo(20, 13);
-  C.MoveTo(12, 17); C.LineTo(20, 17);
-  C.MoveTo(12, 21); C.LineTo(17, 21);
-  { 右下角四角星芒（呼应一键处理） }
-  C.Pen.Style := psClear;
-  C.Brush.Style := bsSolid;
-  C.Brush.Color := clWhite;
-  for K := 0 to 7 do
+  FLogoBox.Canvas.Brush.Style := bsSolid;
+  FLogoBox.Canvas.Brush.Color := TopPanel.Color;
+  FLogoBox.Canvas.Pen.Style := psClear;
+  FLogoBox.Canvas.FillRect(FLogoBox.ClientRect);
+  { 直接使用程序内嵌的紫竹应用图标，保证顶栏与 exe/任务栏完全一致 }
+  HIcon := WinLoadImage(PtrUInt(HInstance), 'MAINICON', IMAGE_ICON, 36, 36, LR_DEFAULTCOLOR);
+  if HIcon <> 0 then
   begin
-    A := -Pi / 2 + K * Pi / 4;
-    if (K and 1) = 0 then Rad := 5.2 else Rad := 1.7;
-    Pts[K] := Point(Round(28 + Rad * Cos(A)), Round(27 + Rad * Sin(A)));
+    WinDrawIconEx(PtrUInt(FLogoBox.Canvas.Handle), 0, 0, HIcon, 36, 36, 0, 0, DI_NORMAL);
+    WinDestroyIcon(HIcon);
   end;
-  C.Polygon(Pts);
-  C.Brush.Style := bsClear;
-  C.Pen.Style := psSolid;
 end;
+{$ELSE}
+begin
+  if FLogoBox = nil then Exit;
+  FLogoBox.Canvas.Brush.Style := bsSolid;
+  FLogoBox.Canvas.Brush.Color := TopPanel.Color;
+  FLogoBox.Canvas.Pen.Style := psClear;
+  FLogoBox.Canvas.FillRect(FLogoBox.ClientRect);
+end;
+{$ENDIF}
 
 procedure TMainForm.BuildDynamicButtons;
 var
   R, X: Integer;
 begin
   { 顶栏导航：横向胶囊式标签 }
-  FBtnNavHome := NewIconButton(TopPanel, ikHome, '归档库', 252, 12, 92, 40,
+  FBtnNavHome := NewIconButton(TopPanel, ikHome, '归档库', 68, 12, 92, 40,
     ilNav, clWhite, clWhite, ColText, ColNavHot, ColAccent, clWhite);
   FBtnNavHome.OnClick := @NavHomeClick;
-  FBtnNavWork := NewIconButton(TopPanel, ikWork, '工作台', 352, 12, 96, 40,
+  FBtnNavWork := NewIconButton(TopPanel, ikWork, '工作台', 168, 12, 96, 40,
     ilNav, clWhite, clWhite, ColText, ColNavHot, ColAccent, clWhite);
   FBtnNavWork.OnClick := @NavWorkClick;
 
@@ -2701,7 +2693,7 @@ begin
     SetLength(FSidebarCats, 0);
     SetLength(FSidebarCounts, Length(FCats) + 1);
     FSidebarCounts[0] := Total;
-    CatList.Items.Add('全部文档');
+    CatList.Items.Add('全部');
     AddSideCat('');
     for I := 0 to High(FCats) do
     begin
