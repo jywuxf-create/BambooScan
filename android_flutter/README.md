@@ -1,6 +1,6 @@
-# page_straighten
+# 竹子扫描
 
-A new Flutter project.
+竹子扫描 Flutter 端。
 
 ## Getting Started
 

@@ -1,4 +1,4 @@
-package com.pagestraighten.page_straighten
+package com.riyao.zhuziscan
 
 import io.flutter.embedding.android.FlutterActivity
 

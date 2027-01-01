@@ -277,7 +277,7 @@ class _EditorPageState extends State<EditorPage> {
     }
   }
 
-  /// 布丁式滤镜行：原图 / 增强 / 柔和 / 增亮 / 灰度 / 黑白
+  /// 竹子扫描滤镜行：原图 / 增强 / 柔和 / 增亮 / 灰度 / 黑白
   Future<void> _applyFilter(String name) async {
     if (busy) return;
     if (name == '原图') {
@@ -975,7 +975,7 @@ class _EditorPageState extends State<EditorPage> {
     });
   }
 
-  /// 滤镜 chip（布丁式：选中黄底白字）
+  /// 滤镜 chip（竹子扫描：选中黄底白字）
   Widget _filterChip(String name) {
     final selected = _filter == name;
     return GestureDetector(

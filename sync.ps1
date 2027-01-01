@@ -1,6 +1,6 @@
 # One-command sync: commit all changes and push to Gitee + GitHub.
 # Usage: powershell -ExecutionPolicy Bypass -File sync.ps1 "commit message"
-param([string]$Message = 'update PageStraighten')
+param([string]$Message = 'update 竹子扫描')
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $git = Join-Path $root '_tools\mingit\cmd\git.exe'

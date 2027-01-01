@@ -5,7 +5,7 @@ import '../core/archive.dart';
 import '../core/ocr.dart';
 import 'editor_page.dart';
 
-/// 布丁扫描风格首页：浅灰底 + 橙黄主色 + 拟态功能卡
+/// 竹子扫描风格首页：浅灰底 + 橙黄主色 + 拟态功能卡
 /// 底部三键导航：首页 / 中央黄色相机 / 文档
 class HomePage extends StatefulWidget {
   final ArchiveStore store;

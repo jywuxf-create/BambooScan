@@ -270,7 +270,7 @@ struct Edit {
     this.redrawLater();
   }
 
-  /** 布丁式滤镜：原图 / 增强 / 柔和 / 增亮 / 灰度 / 黑白 */
+  /** 竹子扫描滤镜：原图 / 增强 / 柔和 / 增亮 / 灰度 / 黑白 */
   private async opFilter(name: string): Promise<void> {
     if (this.rgbaCache === null) {
       return;
@@ -1169,7 +1169,7 @@ struct Edit {
       })
   }
 
-  /** 布丁式滤镜 chip：选中黄底白字 */
+  /** 竹子扫描滤镜 chip：选中黄底白字 */
   @Builder
   filterChip(name: string) {
     Text(name)

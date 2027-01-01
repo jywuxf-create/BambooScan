@@ -1,4 +1,4 @@
-{ 内置赞助二维码（微信收款码，中心为 PageStraighten 软件图标；PNG 字节，605×605）
+{ 内置赞助二维码（微信收款码，中心为 竹子扫描 软件图标；PNG 字节，605×605）
   可通过程序目录 sponsor_qr.png / sponsor_qr.jpg 替换为自定义收款码 }
 unit uSponsorQr;
 

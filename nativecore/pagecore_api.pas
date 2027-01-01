@@ -1,6 +1,6 @@
 unit pagecore_api;
 
-{ PageStraighten 共享核心库（C ABI）
+{ 竹子扫描 共享核心库（C ABI）
 
   把 desktop\ 下与 LCL 无关的算法单元（uGeometry / uPageModel / uCorrector /
   uDewarp / uLoaders / uPdfium / uExporter / uBatch）封装为稳定 C 接口，

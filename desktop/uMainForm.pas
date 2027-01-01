@@ -419,7 +419,7 @@ begin
   try
     Line := FormatDateTime('yyyy-mm-dd hh:nn:ss', Now) + ' ' + AText + LineEnding;
     FS := TFileStream.Create(IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
-      'PageStraighten.log', fmOpenWrite or fmCreate);
+      'BambooScan.log', fmOpenWrite or fmCreate);
     try
       FS.Seek(0, soEnd);
       if Length(Line) > 0 then FS.WriteBuffer(Line[1], Length(Line));

@@ -12,7 +12,7 @@ uses
 
 {$IFDEF MSWINDOWS}
 const
-  APP_MUTEX_NAME = 'Local\PageStraighten_SingleInstance';
+  APP_MUTEX_NAME = 'Local\BambooScan_SingleInstance';
 
 { 找到已运行实例的窗口并提到前台：优先工作台窗口，其次主窗口 }
 function BringExistingInstanceToFront: Boolean;

@@ -1,6 +1,6 @@
 library pagecore;
 
-{ PageStraighten 共享核心库：Lazarus/FPC 编译为 pagecore.dll（Windows）/
+{ 竹子扫描 共享核心库：Lazarus/FPC 编译为 pagecore.dll（Windows）/
   libpagecore.so（Linux/Android）/ pagecore.dylib（macOS）。
   导出函数声明在 pagecore_api.pas，C 头文件为 pagecore.h。 }
 

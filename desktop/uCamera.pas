@@ -363,7 +363,7 @@ begin
   if FPreviewPanel = nil then Exit;
   W := Max(160, FPreviewPanel.ClientWidth);
   H := Max(120, FPreviewPanel.ClientHeight);
-  FHCam := capCreateCaptureWindowW(PWideChar(WideString('PageStraightenCam')),
+  FHCam := capCreateCaptureWindowW(PWideChar(WideString('BambooScanCam')),
     WS_CHILD or WS_VISIBLE or WS_CLIPCHILDREN, 0, 0, W, H,
     FPreviewPanel.Handle, 0);
   if FHCam = 0 then

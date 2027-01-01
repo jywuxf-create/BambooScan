@@ -1,5 +1,5 @@
 /*
- * pagecore.h —— PageStraighten 共享核心库 C ABI（实现见 pagecore_api.pas）
+ * pagecore.h —— 竹子扫描 共享核心库 C ABI（实现见 pagecore_api.pas）
  *
  * 构建：lazbuild nativecore\pagecore.lpi  ->  nativecore\lib\x86_64-win64\pagecore.dll
  * 调用约定：所有函数为 cdecl；返回 1 成功 / 0 失败，失败原因写入 AErr（UTF-8，

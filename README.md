@@ -34,7 +34,7 @@
 - 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\desktop\Scanner.lpi`；
 - 可执行文件：`desktop\lib\x86_64-win64\Scanner.exe`；
 - 程序图标为 `icon.ico`（7 种尺寸 16/24/32/48/64/128/256 的 32 位 BMP/DIB 帧）：LCL 的 `TIcon` 读取 ICO 时，只有宽高字段为 0（256px）的帧才按 PNG 解析，其余尺寸若存为 PNG 会被当作 DIB 读取并弹出 “Bitmap with unknown compression” 启动错误，因此各尺寸帧都保存为 DIB；`ScannerIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `ScannerIcon.res`（`windres -i ScannerIcon.rc -o ScannerIcon.res -O coff --target=pe-x86-64`），再由 `Scanner.lpr` 的 `{$R 'ScannerIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`Scanner.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
-- 单实例运行：`Scanner.lpr` 启动时创建命名互斥体 `Local\PageStraighten_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
+- 单实例运行：`Scanner.lpr` 启动时创建命名互斥体 `Local\BambooScan_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
 
 PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前发布包 `release\windows\v1.0.0\竹子扫描-v1.0.0-win64\` 与 zip 已附带 x64 `pdfium.dll`（来自 NAPS2，BSD-3-Clause），目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF；加密 PDF 会弹出密码输入框（最多 3 次）。
 
@@ -209,7 +209,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ## 稳定性修复（2026-12-31）
 
-- **预览框滚轮缩放触发 `Access violation`**：`TMainForm.PreviewBoxMouseWheel` 原声明为 `(Sender; Shift; X, Y, WheelDelta: Integer; var Handled)`，与 LCL `TMouseWheelEvent = (Sender; Shift; WheelDelta: Integer; MousePos: TPoint; var Handled)` 参数布局不符，LCL 流式加载绑定事件时错位，滚轮一滚动 `WheelDelta` 收到垃圾值并在缩放分支抛出访问违例（弹 `PageStraighten` 的 OK/Abort 异常框，状态栏恰停在「预览缩放 115%」）。已把声明与实现改为正确签名，滚轮上/下缩放、连续缩放、重置/校直/对比/旋转/展平/透视/去背景后再滚轮均实测无异常。
+- **预览框滚轮缩放触发 `Access violation`**：`TMainForm.PreviewBoxMouseWheel` 原声明为 `(Sender; Shift; X, Y, WheelDelta: Integer; var Handled)`，与 LCL `TMouseWheelEvent = (Sender; Shift; WheelDelta: Integer; MousePos: TPoint; var Handled)` 参数布局不符，LCL 流式加载绑定事件时错位，滚轮一滚动 `WheelDelta` 收到垃圾值并在缩放分支抛出访问违例（弹 `竹子扫描` 的 OK/Abort 异常框，状态栏恰停在「预览缩放 115%」）。已把声明与实现改为正确签名，滚轮上/下缩放、连续缩放、重置/校直/对比/旋转/展平/透视/去背景后再滚轮均实测无异常。
 - **切到「拖四角（透视）」后页面画布被填成背景色**：`PreviewBoxPaint` 在绘制页图后用 `Canvas.Polygon` 画红色四角框，此时画布画刷仍为默认实心画刷（`clDefault`，本机解析为页面背景色 RGB 243,245,249），把刚画好的页面整块盖住。现改为绘制多边形前先 `Brush.Style := bsClear`，画完恢复 `bsSolid` 再画蓝色角点，编辑模式「浏览 / 拖四角（透视）/ 手动弯曲」三态切换均正常显示页面与标记。
 
 ## UI 商业化改版（2026-12-31）
@@ -269,12 +269,12 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 ## 近期更新（2026-12-30）
 
 - **exe 文件图标**：新增 `ScannerIcon.rc` 与 `ScannerIcon.res`，以 `MAINICON` 资源把 `icon.ico` 编入 `Scanner.exe`；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示蓝底文档 + 绿色对勾图标。
-- **单实例运行**：`Scanner.lpr` 在 Windows 下用命名互斥体 `Local\PageStraighten_SingleInstance` 限制同一时间只运行一个实例；再次启动时新进程直接退出，并通过 `FindWindowW` 找到已运行实例的工作台窗口或主窗口，最小化时自动恢复并前置到最前（`SetForegroundWindow`）。
+- **单实例运行**：`Scanner.lpr` 在 Windows 下用命名互斥体 `Local\BambooScan_SingleInstance` 限制同一时间只运行一个实例；再次启动时新进程直接退出，并通过 `FindWindowW` 找到已运行实例的工作台窗口或主窗口，最小化时自动恢复并前置到最前（`SetForegroundWindow`）。
 - **印章 / 签字边缘去蓝边**：`uSeal.pas` 的 `LoadStampMaster` 去白底后新增色相判定（`HueDeg` / `HueDiffDeg`），剔除半透明异色彩边并清除 ClearType 彩边，保留同色相粉色过渡边与蓝色签字笔迹；文字批注、图形文字、印章日期等绘制改用 `fqAntialiased`，消除红色印章文字周围的浅蓝晕边。
 - **工作台工具条合并为单行**：`Strip` 高度由 112 改为 86，校直/矫正 10 个按钮 + 保存 4 个按钮 + 编辑/盖章 5 个彩色按钮与二次校正全部排在同一行，右侧为缩放按钮（图标按钮文字字号调整为 -10）；`WorkStripResize` 统一重置分组标签、按钮与缩放位置，避免缩放/移动后错位；最小窗口宽度提升为 1240。
 - **验证**：编译 `desktop\lib\x86_64-win64\Scanner.exe` 通过；红章/签字样本去底后无蓝边；连续启动第二、第三个实例均立即退出且首个实例窗口前置/恢复；exe 文件图标与截图核对单行工具条完整无重叠。
 
-- **赞助二维码改用微信收款码**：`uSponsorQr.pas` 内置二维码替换为作者微信收款码（605×605，`sponsor_qr.png`），中心头像换成 PageStraighten 软件图标（`icon.ico` 256px 帧，白底居中，按原头像区域替换以保持可扫）；「关于」页提示文案更新为「微信扫一扫，感谢您的赞助支持」。
+- **赞助二维码改用微信收款码**：`uSponsorQr.pas` 内置二维码替换为作者微信收款码（605×605，`sponsor_qr.png`），中心头像换成 竹子扫描 软件图标（`icon.ico` 256px 帧，白底居中，按原头像区域替换以保持可扫）；「关于」页提示文案更新为「微信扫一扫，感谢您的赞助支持」。
 
 ## 发布版增强（2026-12-31）
 
@@ -284,7 +284,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **手机上传令牌校验**：`uPhoneServer.pas` 每次启动生成随机令牌并注入 `mobile\index.html`，`POST /upload` 必须携带 `token`，缺失或错误返回 403，避免局域网中的其他页面随意上传。
 - **多端输入新建文档选项**：多端输入窗口新增「手机上传的图片作为新文档导入（不追加到当前文档）」复选框，状态写入 `input.ini` 的 `[input] PhoneNewDoc`；勾选后当前已有文档时上传前会弹确认（清空新建 / 追加当前 / 暂不导入）。
 - **关于页可配置**：`settings.ini` 支持 `[about]` 字段 `Author`、`QQ`、`Email`、`SponsorText`（默认仍为原作者信息）；点击关于页二维码可弹出 440px 放大预览；外部 `sponsor_qr.png` / `.jpg` 替换机制不变。
-- **启动与错误体验**：命令行传入的文档延迟到主窗口显示后打开；不存在的文件给出「文件不存在」提示；打开失败与未处理异常写入程序目录 `PageStraighten.log`。
+- **启动与错误体验**：命令行传入的文档延迟到主窗口显示后打开；不存在的文件给出「文件不存在」提示；打开失败与未处理异常写入程序目录 `BambooScan.log`。
 - **界面修复**：修复设置中心「文档工具箱」②「二次校正」说明文字超出分组被截断；保存并归档对话框「归档位置」字号缩小，避免长路径被截断。
 - **OCR 引擎随包内置**：`release\windows\v1.0.0\竹子扫描-v1.0.0-win64\tesseract\` 内置 Tesseract 5.4（`tesseract.exe` + 26 个必需 DLL + `tessdata\chi_sim.traineddata`、`eng.traineddata`、`configs` 等，约 122 MB，已剔除培训工具 exe、文档与 ICU 等 25 个未使用 DLL），`FindTesseract` 直接命中 exe 同目录 `tesseract\tesseract.exe` 并使用其 `tessdata`；`RunTesseract` 将 `--tessdata-dir` 移到输出配置 `tsv` 之前，消除「read_params_file: Can't open --tessdata-dir」告警。目标机器无需安装 Tesseract。
 - **验证**：`desktop\lib\x86_64-win64\Scanner.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
@@ -310,14 +310,14 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
-- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `PageStraighten`），可用网页「上传文件」上传源码文件（`desktop\Scanner.lpi`、`desktop\Scanner.lpr`、`desktop\u*.pas`、`desktop\uMainForm.lfm`、`desktop\Scanner.res`、`desktop\icon.ico`、`desktop\ScannerIcon.rc`、`desktop\ScannerIcon.res`、`desktop\mobile\index.html`、`desktop\sponsor_qr.png`、`README.md`、`LICENSE`、`.gitignore`），或安装 Git 后执行：
+- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `zhuziscan`），可用网页「上传文件」上传源码文件（`desktop\Scanner.lpi`、`desktop\Scanner.lpr`、`desktop\u*.pas`、`desktop\uMainForm.lfm`、`desktop\Scanner.res`、`desktop\icon.ico`、`desktop\ScannerIcon.rc`、`desktop\ScannerIcon.res`、`desktop\mobile\index.html`、`desktop\sponsor_qr.png`、`README.md`、`LICENSE`、`.gitignore`），或安装 Git 后执行：
 
   ```
   git init
   git add .
   git commit -m "竹子扫描 v1.0.0"
   git branch -M main
-  git remote add origin https://gitee.com/<你的用户名>/PageStraighten.git
+  git remote add origin https://gitee.com/<你的用户名>/zhuziscan.git
   git push -u origin main
   ```
 

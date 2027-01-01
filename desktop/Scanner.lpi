@@ -7,7 +7,7 @@
       <ResourceType Value="res"/>
       <UseXPManifest Value="True"/>
       <Icon Value="icon.ico"/>
-      <Title Value="PageStraighten"/>
+      <Title Value="竹子扫描"/>
     </General>
     <BuildModes Count="1">
       <Item1 Name="default" Default="True"/>

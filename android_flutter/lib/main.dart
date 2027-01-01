@@ -4,11 +4,11 @@ import 'core/archive.dart';
 import 'pages/home_page.dart';
 
 void main() {
-  runApp(const PageStraightenApp());
+  runApp(const BambooScanApp());
 }
 
-class PageStraightenApp extends StatelessWidget {
-  const PageStraightenApp({super.key});
+class BambooScanApp extends StatelessWidget {
+  const BambooScanApp({super.key});
 
   @override
   Widget build(BuildContext context) {

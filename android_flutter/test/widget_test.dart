@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:page_straighten/core/perspective.dart';
-import 'package:page_straighten/core/seal.dart';
-import 'package:page_straighten/core/signature.dart';
+import 'package:bamboo_scan/core/perspective.dart';
+import 'package:bamboo_scan/core/seal.dart';
+import 'package:bamboo_scan/core/signature.dart';
 
 void main() {
   test('solveHomography 是恒等变换（单位四角）', () {
