@@ -1,9 +1,13 @@
-# 编译输出与临时文件
-lib/
-release/
-_test/
-_dbg/
-_tools/
+# 编译输出与临时文件（仅根目录）
+/desktop/lib/
+/release/
+/_test/
+/_dbg/
+/_tools/
+.idea/
+*.iml
+Thumbs.db
+.DS_Store
 *.exe
 *.o
 *.ppu
@@ -33,3 +37,28 @@ camera_captures/
 *.tiff
 *.gif
 !sponsor_qr.png
+
+# 手机应用：Flutter 版（Android/iOS）
+android_flutter/build/
+android_flutter/dist/
+android_flutter/.dart_tool/
+android_flutter/android/.gradle/
+android_flutter/android/local.properties
+android_flutter/android/keystore.properties
+android_flutter/android/app/release.keystore
+android_flutter/android/capacitor-cordova-android-plugins/
+!android_flutter/**/*.png
+
+# 手机应用：鸿蒙 ArkTS 版
+harmonyos/build/
+harmonyos/entry/build/
+harmonyos/dist/
+harmonyos/.hvigor/
+harmonyos/oh_modules/
+harmonyos/node_modules/
+harmonyos/local.properties
+!harmonyos/**/*.png
+
+# 共享核心库构建输出
+/nativecore/lib/
+/nativecore/tests/out/

@@ -1,10 +1,10 @@
-﻿# PageStraighten — 扫描文档校直及矫正软件
+﻿# 竹子扫描 — 扫描文档校直及矫正软件
 
 基于 **Lazarus 4.8 / Free Pascal 3.2.2**（LCL，Win64）。处理多页 PDF 或图片文档，支持单页交互微调与多线程批量自动处理。
 
 ## 功能简介
 
-PageStraighten 是一款面向 Windows 的扫描文档校直矫正与归档管理软件，支持 PDF 与常见图片格式，发布包已内置 PDFium 与 Tesseract OCR，解压即用：
+竹子扫描 是一款面向 Windows 的扫描文档校直矫正与归档管理软件，支持 PDF 与常见图片格式，发布包已内置 PDFium 与 Tesseract OCR，解压即用：
 
 - **扫描校直与矫正**：自动检测倾斜并 90°/180°/270° 转正，旋转校直、四角透视拉正、纸张弯曲展平（表格横线/竖线与文字行位移场）、去四边背景；支持单页交互微调、多线程批量处理与「一键处理」。
 - **分类归档**：归档库按分类（合同 / 发票 / 证明 / 证件 / 其他）管理文档，缩略图卡片浏览、自动建议分类、版本递增、移动 / 删除 / 打开文件夹、更改归档位置。
@@ -16,15 +16,27 @@ PageStraighten 是一款面向 Windows 的扫描文档校直矫正与归档管�
 - **导出与打印**：保存 PDF / 当前页图片、多页合并 PDF、发票 / 票据多张合并打印或另存 A4 PDF。
 - **桌面体验**：单实例运行、拖放与命令行打开、书签式双视图（归档库 / 工作台）、关于页与赞助二维码。
 
-## 打开与编译
+## 目录结构
 
-- 用 Lazarus 4.8 打开 `Scanner.lpi`，按 F9 运行；
-- 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\Scanner.lpi`；
-- 可执行文件：`lib\x86_64-win64\Scanner.exe`；
+| 路径 | 说明 |
+| --- | --- |
+| `desktop\` | Windows 桌面版 Lazarus 工程（`Scanner.lpi`、全部 `u*.pas`、图标/资源、`sample_pages.pdf`）与手机上传网页 `desktop\mobile\index.html` |
+| `android_flutter\` | 手机端 Flutter 工程（Android/iOS），发布包见 `release\android\` |
+| `harmonyos\` | 手机端鸿蒙 ArkTS 工程，发布包见 `release\harmonyos\` |
+| `release\` | 所有平台发布包，按「平台\版本」分目录，统一命名 `竹子扫描-v1.0.0-<平台>`：`windows\v1.0.0\`（`竹子扫描-v1.0.0-win64-安装程序.exe`、`竹子扫描-v1.0.0-win64\`、`竹子扫描-v1.0.0-win64.zip`）、`android\v1.0.0\`（`竹子扫描-v1.0.0-android.apk`）、`harmonyos\v1.0.0\`（`竹子扫描-v1.0.0-harmonyos-unsigned.hap`） |
+| `nativecore\` | Pascal 核心算法共享库 `pagecore`：`pagecore.lpi` 编为 `pagecore.dll`，C 头文件 `pagecore.h`，`pagecore_api.pas` 实现（61 个导出：运行时、图像/文档、校正、展平、导出与批处理、OCR、归档、印章/骑缝章、文字批注/印章、签字日期、发票合版 PDF、线条/箭头/矩形/椭圆/自由线标注、内置赞助二维码），冒烟测试 `nativecore\tests\test_pagecore.lpr`；供 Flutter / ArkTS / C++ / Qt 通过 C ABI 调用 |
+| `_tools\` | 本地工具（内置 mingit） |
+| `sync.ps1` | 一键提交并推送到 Gitee / GitHub |
+
+## 打开与编译（桌面版）
+
+- 用 Lazarus 4.8 打开 `desktop\Scanner.lpi`，按 F9 运行；
+- 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\desktop\Scanner.lpi`；
+- 可执行文件：`desktop\lib\x86_64-win64\Scanner.exe`；
 - 程序图标为 `icon.ico`（7 种尺寸 16/24/32/48/64/128/256 的 32 位 BMP/DIB 帧）：LCL 的 `TIcon` 读取 ICO 时，只有宽高字段为 0（256px）的帧才按 PNG 解析，其余尺寸若存为 PNG 会被当作 DIB 读取并弹出 “Bitmap with unknown compression” 启动错误，因此各尺寸帧都保存为 DIB；`ScannerIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `ScannerIcon.res`（`windres -i ScannerIcon.rc -o ScannerIcon.res -O coff --target=pe-x86-64`），再由 `Scanner.lpr` 的 `{$R 'ScannerIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`Scanner.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
 - 单实例运行：`Scanner.lpr` 启动时创建命名互斥体 `Local\PageStraighten_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
 
-PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前发布包 `release\PageStraighten-v2.1.0-win64\` 与 zip 已附带 x64 `pdfium.dll`（来自 NAPS2，BSD-3-Clause），目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF；加密 PDF 会弹出密码输入框（最多 3 次）。
+PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前发布包 `release\windows\v1.0.0\竹子扫描-v1.0.0-win64\` 与 zip 已附带 x64 `pdfium.dll`（来自 NAPS2，BSD-3-Clause），目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF；加密 PDF 会弹出密码输入框（最多 3 次）。
 
 OCR 已随发布包内置 Tesseract 5.4（Apache-2.0，`tesseract\tesseract.exe` + 26 个必需 DLL + `tesseract\tessdata\chi_sim.traineddata`、`eng.traineddata`，共约 122 MB）：查找顺序为 exe 同目录 `tesseract.exe` → exe 同目录 `tesseract\tesseract.exe`（发布包位置）→ `C:\Program Files\Tesseract-OCR\` → `C:\Program Files (x86)\Tesseract-OCR\` → `D:\Program Files\Tesseract-OCR\` → PATH，目标机器无需另装 Tesseract 即可使用 OCR；若本机已安装 Tesseract 也可直接使用其语言包。打印功能使用 Lazarus 的 `Printer4Lazarus` 包（`Scanner.lpi` 已声明，`uses Printers, PrintersDlgs`），在 Windows 上调用系统已安装的打印机驱动。
 
@@ -49,7 +61,7 @@ OCR 已随发布包内置 Tesseract 5.4（Apache-2.0，`tesseract\tesseract.exe`
 | `uDocEdit.pas` | 页面编辑：`AddTextMark` 在页面图像上直接绘制纯文字批注（多行、字号、位置右下/左下/右上/左上/居中、黑/红/蓝/绿/橙，白色细描边 + 正文，不画便签框）；`AddSealMark` 绘制电子红章（双圆环 + 五角星 + 单位名称 + 印章文字，可设大小百分比与位置）；`EditPageMarks` 交互式「图形 / 划线标注」编辑器（像图片编辑一样在页面上任意位置放文字、拖画直线/箭头/矩形/椭圆/自由线，可选颜色/字号/线宽，支持撤销/清空）；`PromptTextMark` / `PromptSealMark` 为对应设置对话框；`GenerateTextSealPng` 生成 640×640 白底红色文字印章 PNG（供「加盖公章」→「生成文字印章…」使用） |
 | `uSeal.pas` | PDFQFZ 风格公章与手工签字：`TStampOptions`（图片路径、尺寸 mm、旋转角度、不透明度、白色背景自动透明、随机参数 ±2%/±2°、每页范围、自定义页码、中心位置、骑缝类型/边沿/百分比/最大分割数）；`TStampRaster` 栅格（加载 PNG/JPG/BMP/TIF/GIF、白底去底并裁透明边、双线性缩放与旋转、90° 旋转）；`TStampForm` 对话框（公章「加盖公章（PDFQFZ 风格：公章 / 骑缝章）」，签字「手工签字（手写签名 / 导入签字图片）」，右侧实时页面预览、单击定位、横向/纵向百分数输入与「定位」按钮、坐标点（px）实时显示、上一页/下一页、严格校验、`seal.ini` 持久化）；**骑缝分割**：首片占印章宽 1/3、其余片均分剩余 2/3，按页数均分组（组数 = ceil(页数/最大分割数)），每页取对应切片，左/右/上/下边沿按位置百分比定位，上/下边旋转 90°；单页文档自动跳过；`RenderPageWithStamp` 按不透明度与白底透明把公章/切片合成到矫正页；`RunSignaturePad` 手写签名板（鼠标多笔、黑/蓝、细/中/粗、撤销/清空，保存 2 倍分辨率 PNG 到 `signatures\sign_yyyymmdd_hhnnss_zzz.png`）；**签字日期**：`SignDateEnabled/SignDateText` 控制是否在签名下方合成日期文字，`ComposeSignatureDate` 按签字尺寸自适应字号与间距、取签字笔迹主色（黑/蓝笔自动匹配）绘制抗锯齿日期文字并保持透明；配合 `GenerateTextSealPng` 保存 `stamps\seal_gen_*.png` |
 | `uSettings.pas` | 设置中心与配置持久化：`TAppConfig`（默认输出目录、归档库位置、批量线程/合并 PDF、默认校正方式 `CorrectionMode`、默认摄像头设备、摄像头拍照目录、蓝牙自动接收开关与目录、一键处理方式 6 个开关），读写程序目录 `settings.ini` 与 `input.ini`；软件信息常量 `AppName / AppVersion(2.1.0) / AppAuthor(日尧) / AppQQ(32803929) / AppEmail(32802929@qq.com)`；`ShowSettingsCenter` 为「设置中心」模态窗口（五页签：保存与批量 / 摄像头与蓝牙 / 一键处理方式 / 文档工具箱 / 关于），其中「文档工具箱」通过 `TDocToolEvent` 回调主窗口对当前页执行原右侧面板的校正、画布纠错、保存归档、OCR/批注/图形划线/公章/手工签字操作（④ 组按钮为 OCR识别 / 文字批注 / 图形划线 / 加盖公章 / 手工签字，`dtSeal` / `dtSign` 分别打开公章、签字对话框）；「关于」页显示软件版本、作者、QQ、邮箱、一键复制按钮与赞助二维码（`TPaintBox` 自绘，优先读取 exe 同目录 `sponsor_qr.png / sponsor_qr.jpg`，否则显示内置二维码） |
-| `uSponsorQr.pas` | 内置赞助二维码 PNG 字节常量（微信收款码，605×605，中心为 PageStraighten 软件图标）与 `LoadSponsorQr`：优先加载程序目录 `sponsor_qr.png` / `sponsor_qr.jpg`（可放自己的收款码替换），读取失败时回退内置二维码 |
+| `uSponsorQr.pas` | 内置赞助二维码 PNG 字节常量（微信收款码，605×605，中心为 竹子扫描 软件图标）与 `LoadSponsorQr`：优先加载程序目录 `sponsor_qr.png` / `sponsor_qr.jpg`（可放自己的收款码替换），读取失败时回退内置二维码 |
 | `uInvoice.pas` | 发票 / 票据归档与多张合并打印：`ShowInvoiceTool` 对话框（多选列表、添加 PDF/图片、从归档库「发票」分类多选添加、移除/清空/上移/下移、左转/右转 90°/重置旋转；4 种 A4 版面 `invSingle / invDupTwo / invPairTwo / invAutoGrid` 与每页 1–9 张自动网格；A4 150 DPI 预览与翻页/滚轮翻页；打印设置 打印机 / 彩色黑白 / 份数；`打印`、`另存 PDF…`（200 DPI A4 合版 PDF）、`归档所选发票`（调用 `uArchive.AddArchiveDoc` 归档到「发票」分类并刷新列表标记 `[归档]`））；纯逻辑 `BuildInvoicePdf` 供自检与复用 |
 | `uFlatButton.pas` | 通用扁平圆角按钮 `TFlatButton`（自绘圆角底/文字/悬停/禁用态，支持 `Radius`、`FontHeight`、`Default`/`Cancel`/`ModalResult`；`StyleFlatButton` 统一主按钮（实心粗体）/次按钮（白底描边）/危险按钮（红字）；`TFlatKeyHook` 统一为模态对话框提供 Enter 触发默认按钮（多行文本框内不拦截）与 Esc 触发取消按钮），供主窗口、设置中心、公章/签字对话框共享 |
 
@@ -185,12 +197,12 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ## 设置中心（配置软件）
 
-顶栏齿轮图标「设置」打开「设置中心 — PageStraighten」模态窗口（780×624，五页签：保存与批量 / 摄像头与蓝牙 / 一键处理方式 / 文档工具箱 / 关于），配置统一保存并持久化：
+顶栏齿轮图标「设置」打开「设置中心 — 竹子扫描」模态窗口（780×624，五页签：保存与批量 / 摄像头与蓝牙 / 一键处理方式 / 文档工具箱 / 关于），配置统一保存并持久化：
 
 - **`<程序目录>\settings.ini`**：`[general] OutputDir / ThreadCount / MergePdf / Mode`（`Mode` 为默认校正方式：0 旋转校直 / 1 透视矫正 / 2 旋转 + 透视）；`[camera] Device / CaptureDir`；`[autofix] AutoRotate / AutoQuad / Deskew / Dewarp / RemoveBackground / AutoCrop`。启动时自动读取：输出目录、线程数/合并选项、默认校正方式参与 `ReadSettings` 与 `AutoFixPage`，一键处理 6 个开关作用于 `AutoFixPage`（一键校正、一键校正并归档、多端输入导入时的自动处理）。
 - **`<程序目录>\input.ini`**：`[bluetooth] Dir / Enabled`（兼容原多端输入窗口的蓝牙接收文件夹与自动导入开关）。
 - 原工作台右侧「处理与归档」「⑤ OCR 与智能处理」整块面板已移除，工作台仅保留页面列表、全宽画布与工具按钮；原面板全部按钮整合到页签「文档工具箱」，点击时通过 `TDocToolEvent` 回调主窗口的 `SettingsToolAction` 执行，模态窗口保持打开，结果实时反映到主窗口画布。
-- **关于页**：显示软件图标与名称、软件版本 `v2.1.0`、作者「日尧」、QQ `32803929`（可点「复制」）、邮箱 `32802929@qq.com`（可点「复制」，复制结果显示在下方）；右侧「赞助支持」区显示二维码（内置二维码可扫描，内容为致谢与联系方式；将图片命名为 `sponsor_qr.png` 或 `sponsor_qr.jpg` 放到 exe 同目录后重新打开本页即显示自定义收款码）。菜单栏「关于」同步显示版本、作者、QQ、邮箱。
+- **关于页**：显示软件图标与名称、软件版本 `v1.0.0`、作者「日尧」、QQ `32803929`（可点「复制」）、邮箱 `32802929@qq.com`（可点「复制」，复制结果显示在下方）；右侧「赞助支持」区显示二维码（内置二维码可扫描，内容为致谢与联系方式；将图片命名为 `sponsor_qr.png` 或 `sponsor_qr.jpg` 放到 exe 同目录后重新打开本页即显示自定义收款码）。菜单栏「关于」同步显示版本、作者、QQ、邮箱。
 - 实测：启动 `Scanner.exe sample_pages.pdf` 后工作台右侧面板不再出现、画布占满剩余宽度；点击顶栏「设置」打开四页签设置中心（页 1 显示输出目录/归档库位置/线程数/合并选项，页 2 摄像头下拉检测到 `1. Microsoft WDM Image Capture (Win32)`，页 3 显示一键处理 6 个开关与默认校正方式下拉，页 4 文档工具箱四组按钮布局完整）；在「文档工具箱」点击「旋转 180°」并取消关闭后主窗口当前页已倒置，点击「一键校正」后主界面状态更新，证明工具箱操作实时作用于当前页；将 `settings.ini` 写入 `Mode=1` 重启后页 3 默认校正方式下拉预选「透视矫正（四角拉正）」，配置启动即生效。
 - 摄像头默认设备与蓝牙开关经设置中心保存后，打开摄像头/多端输入窗口时优先连接所选设备；蓝牙自动接收关闭后定时器停止扫描新文件。
 
@@ -210,7 +222,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **文档卡片**：圆角 24 + 柔和阴影 + 封面区圆角底，悬停描边高亮，选中蓝底 + 2px 蓝边 + 右上角圆形对勾徽标；分类标签为圆角胶囊，缩略图带边框。
 - **工作台**：页面列表自绘行（左侧 24×24 页码徽标 + 名称，选中蓝底白徽标，悬停浅底）；工具条改为两行分组（校直/矫正 | 保存 | 第二行编辑/盖章与二次校正），底部细线与分组竖线分隔，图标按钮统一放大并保留金色星芒「一键处理」。
 - **对话框统一**：设置中心、保存并归档、新建分类、多端输入、OCR 结果、公章/骑缝章、手工签字、手写签名板内全部原生 `TButton` 替换为 `TFlatButton`（保存设置 / 归档 / 加盖公章 / 使用此签名等主按钮为实心蓝，取消等为白底描边，「删除」为红字危险样式，禁用按钮灰显）；所有模态对话框支持 Enter 触发默认按钮、Esc 取消。
-- **验证**：编译通过（`lib\x86_64-win64\Scanner.exe`），逐项截图核对主页空状态、工作台（含预览与两行工具条）、设置中心、公章对话框、保存并归档对话框、归档成功后的归档库首页（含选中卡片徽标与数量胶囊）、Esc 关闭对话框均正常；滚轮缩放、切换视图、打开工作台等功能回归无异常。
+- **验证**：编译通过（`desktop\lib\x86_64-win64\Scanner.exe`），逐项截图核对主页空状态、工作台（含预览与两行工具条）、设置中心、公章对话框、保存并归档对话框、归档成功后的归档库首页（含选中卡片徽标与数量胶囊）、Esc 关闭对话框均正常；滚轮缩放、切换视图、打开工作台等功能回归无异常。
 ## 工作台二次校正、发票归档打印与关于页（2026-12-31）
 
 ### 工作台精简与二次处理
@@ -233,8 +245,8 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ### 设置中心「关于」页
 
-- 设置中心新增第五页签「关于」：显示软件图标与名称、软件版本 `v2.1.0`、作者「日尧」、QQ `32803929`、邮箱 `32802929@qq.com`（QQ 与邮箱右侧均有「复制」按钮，复制成功提示显示在下方）、赞助二维码与说明。
-- 赞助二维码默认使用内置图片（`sponsor_qr.png`，微信收款码，中心头像已替换为 PageStraighten 软件图标，可用微信扫一扫），也支持在 `Scanner.exe` 同目录放置 `sponsor_qr.png` 或 `sponsor_qr.jpg` 替换为自己的收款码，重新打开「关于」页生效。
+- 设置中心新增第五页签「关于」：显示软件图标与名称、软件版本 `v1.0.0`、作者「日尧」、QQ `32803929`、邮箱 `32802929@qq.com`（QQ 与邮箱右侧均有「复制」按钮，复制成功提示显示在下方）、赞助二维码与说明。
+- 赞助二维码默认使用内置图片（`sponsor_qr.png`，微信收款码，中心头像已替换为 竹子扫描 软件图标，可用微信扫一扫），也支持在 `Scanner.exe` 同目录放置 `sponsor_qr.png` 或 `sponsor_qr.jpg` 替换为自己的收款码，重新打开「关于」页生效。
 
 ## 已知限制
 
@@ -259,13 +271,13 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **单实例运行**：`Scanner.lpr` 在 Windows 下用命名互斥体 `Local\PageStraighten_SingleInstance` 限制同一时间只运行一个实例；再次启动时新进程直接退出，并通过 `FindWindowW` 找到已运行实例的工作台窗口或主窗口，最小化时自动恢复并前置到最前（`SetForegroundWindow`）。
 - **印章 / 签字边缘去蓝边**：`uSeal.pas` 的 `LoadStampMaster` 去白底后新增色相判定（`HueDeg` / `HueDiffDeg`），剔除半透明异色彩边并清除 ClearType 彩边，保留同色相粉色过渡边与蓝色签字笔迹；文字批注、图形文字、印章日期等绘制改用 `fqAntialiased`，消除红色印章文字周围的浅蓝晕边。
 - **工作台工具条合并为单行**：`Strip` 高度由 112 改为 86，校直/矫正 10 个按钮 + 保存 4 个按钮 + 编辑/盖章 5 个彩色按钮与二次校正全部排在同一行，右侧为缩放按钮（图标按钮文字字号调整为 -10）；`WorkStripResize` 统一重置分组标签、按钮与缩放位置，避免缩放/移动后错位；最小窗口宽度提升为 1240。
-- **验证**：编译 `lib\x86_64-win64\Scanner.exe` 通过；红章/签字样本去底后无蓝边；连续启动第二、第三个实例均立即退出且首个实例窗口前置/恢复；exe 文件图标与截图核对单行工具条完整无重叠。
+- **验证**：编译 `desktop\lib\x86_64-win64\Scanner.exe` 通过；红章/签字样本去底后无蓝边；连续启动第二、第三个实例均立即退出且首个实例窗口前置/恢复；exe 文件图标与截图核对单行工具条完整无重叠。
 
 - **赞助二维码改用微信收款码**：`uSponsorQr.pas` 内置二维码替换为作者微信收款码（605×605，`sponsor_qr.png`），中心头像换成 PageStraighten 软件图标（`icon.ico` 256px 帧，白底居中，按原头像区域替换以保持可扫）；「关于」页提示文案更新为「微信扫一扫，感谢您的赞助支持」。
 
 ## 发布版增强（2026-12-31）
 
-- **PDFium 随包分发**：`release\PageStraighten-v2.1.0-win64\pdfium.dll`（x64，BSD-3-Clause，取自 NAPS2）已包含在发布目录与 zip 中，程序优先加载 exe 同目录的 pdfium.dll，目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF。
+- **PDFium 随包分发**：`release\windows\v1.0.0\竹子扫描-v1.0.0-win64\pdfium.dll`（x64，BSD-3-Clause，取自 NAPS2）已包含在发布目录与 zip 中，程序优先加载 exe 同目录的 pdfium.dll，目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF。
 - **加密 PDF 支持**：`uPdfium.pas` / `uLoaders.pas` 通过 `FPDF_GetLastError` 区分密码错误与文件损坏，打开加密 PDF 时弹出密码输入框（最多 3 次尝试）；损坏文件提示「文件已损坏或格式不受支持」。
 - **保存并归档不再阻塞**：点击后直接弹出对话框，标题默认取文件名、分类自动建议；原自动同步 OCR 改为对话框内「OCR 智能识别」按钮按需执行，大文档不再等待 OCR。
 - **手机上传令牌校验**：`uPhoneServer.pas` 每次启动生成随机令牌并注入 `mobile\index.html`，`POST /upload` 必须携带 `token`，缺失或错误返回 403，避免局域网中的其他页面随意上传。
@@ -273,22 +285,22 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **关于页可配置**：`settings.ini` 支持 `[about]` 字段 `Author`、`QQ`、`Email`、`SponsorText`（默认仍为原作者信息）；点击关于页二维码可弹出 440px 放大预览；外部 `sponsor_qr.png` / `.jpg` 替换机制不变。
 - **启动与错误体验**：命令行传入的文档延迟到主窗口显示后打开；不存在的文件给出「文件不存在」提示；打开失败与未处理异常写入程序目录 `PageStraighten.log`。
 - **界面修复**：修复设置中心「文档工具箱」②「二次校正」说明文字超出分组被截断；保存并归档对话框「归档位置」字号缩小，避免长路径被截断。
-- **OCR 引擎随包内置**：`release\PageStraighten-v2.1.0-win64\tesseract\` 内置 Tesseract 5.4（`tesseract.exe` + 26 个必需 DLL + `tessdata\chi_sim.traineddata`、`eng.traineddata`、`configs` 等，约 122 MB，已剔除培训工具 exe、文档与 ICU 等 25 个未使用 DLL），`FindTesseract` 直接命中 exe 同目录 `tesseract\tesseract.exe` 并使用其 `tessdata`；`RunTesseract` 将 `--tessdata-dir` 移到输出配置 `tsv` 之前，消除「read_params_file: Can't open --tessdata-dir」告警。目标机器无需安装 Tesseract。
-- **验证**：`lib\x86_64-win64\Scanner.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
+- **OCR 引擎随包内置**：`release\windows\v1.0.0\竹子扫描-v1.0.0-win64\tesseract\` 内置 Tesseract 5.4（`tesseract.exe` + 26 个必需 DLL + `tessdata\chi_sim.traineddata`、`eng.traineddata`、`configs` 等，约 122 MB，已剔除培训工具 exe、文档与 ICU 等 25 个未使用 DLL），`FindTesseract` 直接命中 exe 同目录 `tesseract\tesseract.exe` 并使用其 `tessdata`；`RunTesseract` 将 `--tessdata-dir` 移到输出配置 `tsv` 之前，消除「read_params_file: Can't open --tessdata-dir」告警。目标机器无需安装 Tesseract。
+- **验证**：`desktop\lib\x86_64-win64\Scanner.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
 
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
-- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `PageStraighten`），可用网页「上传文件」上传源码文件（`Scanner.lpi`、`Scanner.lpr`、`u*.pas`、`uMainForm.lfm`、`Scanner.res`、`icon.ico`、`ScannerIcon.rc`、`ScannerIcon.res`、`mobile/index.html`、`README.md`、`LICENSE`、`.gitignore`、`sponsor_qr.png`），或安装 Git 后执行：
+- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `PageStraighten`），可用网页「上传文件」上传源码文件（`desktop\Scanner.lpi`、`desktop\Scanner.lpr`、`desktop\u*.pas`、`desktop\uMainForm.lfm`、`desktop\Scanner.res`、`desktop\icon.ico`、`desktop\ScannerIcon.rc`、`desktop\ScannerIcon.res`、`desktop\mobile\index.html`、`desktop\sponsor_qr.png`、`README.md`、`LICENSE`、`.gitignore`），或安装 Git 后执行：
 
   ```
   git init
   git add .
-  git commit -m "PageStraighten v2.1.0"
+  git commit -m "竹子扫描 v1.0.0"
   git branch -M main
   git remote add origin https://gitee.com/<你的用户名>/PageStraighten.git
   git push -u origin main
   ```
 
-- 发布 Release：在仓库「发行版 / Releases」新建标签 `v2.1.0`，上传 `release\PageStraighten-v2.1.0-win64.zip`（含 `Scanner.exe`、`pdfium.dll`、`tesseract\` 内置 OCR 与 `mobile\index.html`）。
+- 发布 Release：在仓库「发行版 / Releases」新建标签 `v1.0.0`，上传 `release\windows\v1.0.0\竹子扫描-v1.0.0-win64-安装程序.exe`（单文件安装包，自动释放并创建桌面/开始菜单快捷方式，支持系统「已安装的应用」卸载）、`竹子扫描-v1.0.0-win64.zip`（绿色便携版），以及安卓 `竹子扫描-v1.0.0-android.apk`、鸿蒙 `竹子扫描-v1.0.0-harmonyos-unsigned.hap`。
 - 运行环境：Windows 64 位；PDF 与 OCR 开箱即用（zip 已附 `pdfium.dll` 与 `tesseract\` 内置引擎）；也可改用本机安装的 PDFium（NAPS2 / PDFgear）或 Tesseract 5.x（`chi_sim`、`eng` 语言包）。

@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "app_name", "value": "竹子扫描" },
+    { "name": "module_desc", "value": "竹子扫描 HarmonyOS 版主模块" },
+    { "name": "ability_desc", "value": "扫描文档校直矫正" }
+  ]
+}
