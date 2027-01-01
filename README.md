@@ -301,6 +301,12 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - 生成脚本 `_tools\make_bamboo_icon.ps1` 支持 `-Theme green|purple` 与 `-PreviewOnly`（仅输出 `_tools\icon_build\` 预览，不覆盖平台图标）；默认 `green`，当前发布包采用 `purple`。
 - 顶栏去掉重复的软件名与副标题（软件名已在 Windows 标题栏显示），只保留从 `MAINICON` 加载的紫竹图标紧接「归档库 / 工作台」导航；左侧标题明确为「分类筛选」（筛选归档库内文档，与顶栏视图切换不同），首项简化为「全部」，避免与右侧「全部文档（N）」重复。
 
+## 拖入文件直接归档（2027-01-01）
+
+- 在「归档库」视图把 PDF / 图片拖进窗口：按拖入顺序合并为一个多页文档，自动校正后直接写入归档库（生成 PDF、封面缩略图与 `library.ini` 记录），无需再进工作台点「保存并归档」；若当前选中了某个分类，则归档到该分类，否则按文件名自动建议分类。
+- 在「工作台」窗口拖入文件仍走原有导入校直流程（不直接归档），两个窗口分别启用 `AllowDropFiles` 与 `WM_DROPFILES` 处理。
+- 端到端验证：`_tools\tests\test_drop_archive.py`（2 张 PNG 拖入 → 2 页 PDF + 缩略图 + 归档记录）、`_tools\tests\test_drop_work.py`（工作台拖入只导入不归档）、`_tools\tests\test_phone_server.py`（16/16 通过）。
+
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
