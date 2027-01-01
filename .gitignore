@@ -43,6 +43,7 @@ android_flutter/build/
 android_flutter/dist/
 android_flutter/.dart_tool/
 android_flutter/android/.gradle/
+android_flutter/android/build/
 android_flutter/android/local.properties
 android_flutter/android/keystore.properties
 android_flutter/android/app/release.keystore
