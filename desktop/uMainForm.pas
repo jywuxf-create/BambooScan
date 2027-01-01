@@ -17,7 +17,7 @@ type
   TIconKind = (ikHome, ikWork, ikPrint, ikPhone, ikBatch, ikImport, ikArchive,
     ikSettings, ikOCR, ikText, ikShape, ikSeal, ikSign, ikScan, ikAutoFix,
     ikDetect, ikStraighten, ikPerspective, ikDewarp, ikRot90, ikRot180,
-    ikCompare, ikReset, ikBg, ikPdf, ikImage, ikExport);
+    ikCompare, ikReset, ikBg, ikPdf, ikImage, ikExport, ikEdit);
   TIconLayout = (ilTop, ilTile, ilPill, ilNav);
 
   TIconButton = class(TPaintBox)
@@ -203,7 +203,7 @@ type
     FBtnTopPrint: TIconButton;
     { 一键处理、OCR / 批注 / 划线 / 印章按钮 }
     FBtnQuickFix: TIconButton;
-    FBtnWOCR, FBtnWAnnot, FBtnWShape, FBtnWSeal, FBtnWSign: TIconButton;
+    FBtnWOCR, FBtnWEdit, FBtnWSeal, FBtnWSign: TIconButton;
     { 画布定点（批注 / 公章 / 签字） }
     FPickMode: Integer;
     FPickBtn: TIconButton;
@@ -327,7 +327,6 @@ type
     procedure BtChooseDirClick(Sender: TObject);
     procedure BtOpenDirClick(Sender: TObject);
     procedure BtnOCRClick(Sender: TObject);
-    procedure BtnAnnotClick(Sender: TObject);
     procedure BtnSealClick(Sender: TObject);
     procedure BtnSignClick(Sender: TObject);
     procedure DoStampDialog(AKind: TStampKind; AHasPos: Boolean = False;
@@ -346,7 +345,7 @@ type
     procedure HideWorkForm;
     procedure BringWorkFormFront(AData: PtrInt);
     procedure WorkFormClose(Sender: TObject; var CloseAction: TCloseAction);
-    procedure BtnShapeClick(Sender: TObject);
+    procedure BtnEditClick(Sender: TObject);
     procedure ShowOcrResultDialog(const ARes: TOcrResult; const AAna: TOcrAnalysis);
     procedure OcrArchiveClick(Sender: TObject);
     procedure OcrExportExcelClick(Sender: TObject);
@@ -753,6 +752,20 @@ begin
         Box(4, 4, 14, 14);
         C.Ellipse(GX(9), GY(9), GX(20) + 1, GY(20) + 1);
       end;
+    ikEdit:
+      begin
+        { 编辑：纸张 + 铅笔 + 文字行，写字与画图合一 }
+        Ln(3, 4, 13, 4);
+        Ln(3, 4, 3, 20);
+        Ln(3, 20, 12, 20);
+        Ln(6, 9, 11, 9);
+        Ln(6, 13, 9, 13);
+        Ln(11, 18, 19, 10);
+        Ln(19, 10, 21, 8);
+        Ln(21, 8, 19, 6);
+        Ln(19, 6, 17, 8);
+        Ln(11, 18, 14, 19);
+      end;
     ikSeal:
       begin
         C.Ellipse(GX(3), GY(3), GX(21) + 1, GY(21) + 1);
@@ -1114,6 +1127,16 @@ begin
         begin
           RoundBox(3.5, 3.5, 14.5, 14.5, 1.5);
           Ellipse(9, 9, 20.5, 20.5);
+        end;
+      ikEdit:
+        begin
+          Ln(3.5, 4, 13, 4);
+          Ln(3.5, 4, 3.5, 20);
+          Ln(3.5, 20, 12, 20);
+          Ln(6, 9, 11, 9);
+          Ln(6, 13, 9, 13);
+          Poly([11, 18, 19.2, 9.8, 21.2, 7.8, 19.2, 5.8, 17.2, 7.8], True, False);
+          Ln(11, 18, 14, 19);
         end;
       ikSeal:
         begin
@@ -2196,14 +2219,10 @@ begin
     ilTop, ColBg, RGBToColor(232, 241, 255), RGBToColor(47, 124, 246),
     RGBToColor(214, 230, 255), RGBToColor(47, 124, 246), clWhite, True);
   FBtnWOCR.OnClick := @BtnOCRClick;
-  FBtnWAnnot := NewIconButton(CenterBar, ikText, '文字批注', 342, 1, 58, 50,
+  FBtnWEdit := NewIconButton(CenterBar, ikEdit, '编辑', 342, 1, 58, 50,
     ilTop, ColBg, RGBToColor(255, 243, 230), RGBToColor(230, 121, 30),
     RGBToColor(255, 228, 204), RGBToColor(230, 121, 30), clWhite, True);
-  FBtnWAnnot.OnClick := @BtnAnnotClick;
-  FBtnWShape := NewIconButton(CenterBar, ikShape, '图形划线', 404, 1, 58, 50,
-    ilTop, ColBg, RGBToColor(231, 247, 239), RGBToColor(28, 158, 104),
-    RGBToColor(209, 240, 224), RGBToColor(28, 158, 104), clWhite, True);
-  FBtnWShape.OnClick := @BtnShapeClick;
+  FBtnWEdit.OnClick := @BtnEditClick;
   FBtnWSeal := NewIconButton(CenterBar, ikSeal, '加盖公章', 466, 1, 58, 50,
     ilTop, ColBg, RGBToColor(253, 236, 236), RGBToColor(217, 58, 58),
     RGBToColor(250, 214, 214), RGBToColor(217, 58, 58), clWhite, True);
@@ -2272,14 +2291,13 @@ begin
   { 编辑/盖章组按钮固定在单行内（防止右锚点随窗口缩放漂移） }
   if FBtnWOCR <> nil then
   begin
-    FBtnWOCR.SetBounds(850, 6, 46, 50);
-    FBtnWAnnot.SetBounds(898, 6, 44, 50);
-    FBtnWShape.SetBounds(944, 6, 44, 50);
-    FBtnWSeal.SetBounds(990, 6, 44, 50);
-    FBtnWSign.SetBounds(1036, 6, 44, 50);
+    FBtnWOCR.SetBounds(898, 6, 46, 50);
+    FBtnWEdit.SetBounds(946, 6, 44, 50);
+    FBtnWSeal.SetBounds(992, 6, 44, 50);
+    FBtnWSign.SetBounds(1038, 6, 44, 50);
     FBtnQuickFix.SetBounds(491, 6, 44, 50);
   end;
-  if BtnRefine <> nil then BtnRefine.SetBounds(1082, 6, 44, 50);
+  if BtnRefine <> nil then BtnRefine.SetBounds(539, 6, 44, 50);
 end;
 
 procedure TMainForm.BuildWorkForm;
@@ -2415,7 +2433,7 @@ begin
   Sep := TPanel.Create(Strip);
   Sep.Parent := Strip;
   Sep.Anchors := [];
-  Sep.SetBounds(543, 10, 1, 42);
+  Sep.SetBounds(591, 10, 1, 42);
   Sep.BevelOuter := bvNone;
   Sep.Color := ColBorder;
   Sep.ParentColor := False;
@@ -2424,7 +2442,7 @@ begin
   Sep := TPanel.Create(Strip);
   Sep.Parent := Strip;
   Sep.Anchors := [];
-  Sep.SetBounds(788, 10, 1, 42);
+  Sep.SetBounds(836, 10, 1, 42);
   Sep.BevelOuter := bvNone;
   Sep.Color := ColBorder;
   Sep.ParentColor := False;
@@ -2449,39 +2467,12 @@ begin
   AddIconBtn('去四边背景', ikBg, 435, 6, 54, TTeal, ITeal, HTeal, @BtnRemoveBgClick);
   AddIconBtn('一键处理', ikAutoFix, 491, 6, 44, AGold, clWhite, AGoldHot,
     @BtnAutoFixClick, True);
-
-  L := TLabel.Create(Strip);
-  L.Parent := Strip;
-  L.SetBounds(552, 22, 24, 18);
-  L.Caption := '保存';
-  L.Font.Style := [fsBold];
-  L.Font.Height := -11;
-  L.Font.Color := ColText;
-  AddIconBtn('保存并归档', ikArchive, 578, 6, 54, ColGreen, clWhite, ColGreenHot,
-    @BtnSaveArchiveClick, True);
-  AddIconBtn('保存 PDF', ikPdf, 634, 6, 46, TRed, IRed, HRed, @BtnSavePdfClick);
-  AddIconBtn('保存当前页', ikImage, 682, 6, 54, TGreen, IGreen, HGreen, @BtnSaveImageClick);
-  AddIconBtn('另存为…', ikExport, 738, 6, 42, TIndigo, IIndigo, HIndigo, @BtnExportClick);
-
-  L := TLabel.Create(Strip);
-  L.Parent := Strip;
-  L.SetBounds(797, 22, 50, 18);
-  L.Caption := '编辑/盖章';
-  L.Font.Style := [fsBold];
-  L.Font.Height := -11;
-  L.Font.Color := ColText;
-  MoveToStrip(FBtnWOCR, 850, 6, 46, 50);
-  MoveToStrip(FBtnWAnnot, 898, 6, 44, 50);
-  MoveToStrip(FBtnWShape, 944, 6, 44, 50);
-  MoveToStrip(FBtnWSeal, 990, 6, 44, 50);
-  MoveToStrip(FBtnWSign, 1036, 6, 44, 50);
-  MoveToStrip(FBtnQuickFix, 491, 6, 44, 50);
   BtnRefine := TIconButton.Create(Self);
   BtnRefine.Parent := Strip;
   BtnRefine.Icon := ikAutoFix;
   BtnRefine.Caption := '二次校正';
   BtnRefine.Layout := ilTop;
-  BtnRefine.SetBounds(1082, 6, 44, 50);
+  BtnRefine.SetBounds(539, 6, 44, 50);
   BtnRefine.BackColor := clWhite;
   BtnRefine.TileColor := TBlue;
   BtnRefine.IconColor := IBlue;
@@ -2489,6 +2480,32 @@ begin
   BtnRefine.ActiveTileColor := IBlue;
   BtnRefine.ActiveIconColor := clWhite;
   BtnRefine.OnClick := @BtnRefineClick;
+
+  L := TLabel.Create(Strip);
+  L.Parent := Strip;
+  L.SetBounds(600, 22, 24, 18);
+  L.Caption := '保存';
+  L.Font.Style := [fsBold];
+  L.Font.Height := -11;
+  L.Font.Color := ColText;
+  AddIconBtn('保存并归档', ikArchive, 626, 6, 54, ColGreen, clWhite, ColGreenHot,
+    @BtnSaveArchiveClick, True);
+  AddIconBtn('保存 PDF', ikPdf, 682, 6, 46, TRed, IRed, HRed, @BtnSavePdfClick);
+  AddIconBtn('保存当前页', ikImage, 730, 6, 54, TGreen, IGreen, HGreen, @BtnSaveImageClick);
+  AddIconBtn('另存为…', ikExport, 786, 6, 42, TIndigo, IIndigo, HIndigo, @BtnExportClick);
+
+  L := TLabel.Create(Strip);
+  L.Parent := Strip;
+  L.SetBounds(845, 22, 50, 18);
+  L.Caption := '编辑/盖章';
+  L.Font.Style := [fsBold];
+  L.Font.Height := -11;
+  L.Font.Color := ColText;
+  MoveToStrip(FBtnWOCR, 898, 6, 46, 50);
+  MoveToStrip(FBtnWEdit, 946, 6, 44, 50);
+  MoveToStrip(FBtnWSeal, 992, 6, 44, 50);
+  MoveToStrip(FBtnWSign, 1038, 6, 44, 50);
+  MoveToStrip(FBtnQuickFix, 491, 6, 44, 50);
   { 第二行：命名图像滤镜 + 手动去阴影（轻量修复原则，默认关闭去阴影） }
   L := TLabel.Create(Strip);
   L.Parent := Strip;
@@ -6074,44 +6091,6 @@ begin
   ShowMessage('已导出 Word：' + LineEnding + Def);
 end;
 
-procedure TMainForm.BtnAnnotClick(Sender: TObject);
-var
-  P: TScanPage;
-  Src: TFPCustomImage;
-begin
-  if (FDoc.PageCount = 0) or (PageList.ItemIndex < 0) or
-     (PageList.ItemIndex >= FDoc.PageCount) then
-  begin
-    ShowMessage('请先导入扫描文档，再添加批注');
-    Exit;
-  end;
-  P := FDoc[PageList.ItemIndex];
-  { 工作台可见且处于激活状态：先在画布上单击任意位置再输入批注 }
-  if (FWorkForm <> nil) and FWorkForm.Visible and
-     (Screen.ActiveCustomForm = FWorkForm) then
-  begin
-    if FPickMode = 1 then
-    begin
-      CancelCanvasPick;
-      SetStatus('已取消批注定点');
-      Exit;
-    end;
-    FCompareMode := False;
-    Src := EnsureCorrectedForEdit(P);
-    if Src = nil then
-    begin
-      ShowMessage('当前页没有可批注的图像');
-      Exit;
-    end;
-    ShowCurrentPage;
-    BeginCanvasPick(1, FBtnWAnnot);
-    Exit;
-  end;
-  { 设置中心等无法点选画布的场景：直接弹对话框，按预设位置或直接添加 }
-  CancelCanvasPick;
-  ApplyTextMark(P, False, 0, 0);
-end;
-
 function TMainForm.StampGetPage(AIndex: Integer): TFPCustomImage;
 var
   P: TScanPage;
@@ -6306,7 +6285,7 @@ begin
   DoStampDialog(skSign);
 end;
 
-procedure TMainForm.BtnShapeClick(Sender: TObject);
+procedure TMainForm.BtnEditClick(Sender: TObject);
 var
   P: TScanPage;
   Src: TFPCustomImage;
@@ -6317,7 +6296,7 @@ begin
   if (FDoc.PageCount = 0) or (PageList.ItemIndex < 0) or
      (PageList.ItemIndex >= FDoc.PageCount) then
   begin
-    ShowMessage('请先导入扫描文档，再添加图形 / 划线标注');
+    ShowMessage('请先导入扫描文档，再编辑页面');
     Exit;
   end;
   CancelCanvasPick;
@@ -6325,10 +6304,10 @@ begin
   Src := EnsureCorrectedForEdit(P);
   if Src = nil then
   begin
-    ShowMessage('当前页没有可标注的图像');
+    ShowMessage('当前页没有可编辑的图像');
     Exit;
   end;
-  SetStatus('正在打开图形 / 划线标注…');
+  SetStatus('正在打开页面编辑（写字 / 画图 / 划线）…');
   Application.ProcessMessages;
   NewImg := nil;
   Err := '';
@@ -6336,11 +6315,11 @@ begin
   begin
     if Err <> '' then
     begin
-      ShowMessage('标注失败：' + Err);
-      SetStatus('标注失败');
+      ShowMessage('编辑失败：' + Err);
+      SetStatus('编辑失败');
     end
     else
-      SetStatus('已取消图形 / 划线标注');
+      SetStatus('已取消页面编辑');
     Exit;
   end;
   Old := P.Corrected;
@@ -6349,7 +6328,7 @@ begin
     Old.Free;
   FCompareMode := False;
   ShowCurrentPage;
-  SetStatus('已添加图形 / 划线标注，可继续编辑或点击「保存并归档」');
+  SetStatus('已应用页面编辑（文字 / 图形 / 划线），可继续编辑或点击「保存并归档」');
 end;
 
 { ========== 设置中心 ========== }
@@ -6373,8 +6352,8 @@ begin
     dtSaveImage: BtnSaveImageClick(nil);
     dtExport: BtnExportClick(nil);
     dtOCR: BtnOCRClick(nil);
-    dtAnnot: BtnAnnotClick(nil);
-    dtShape: BtnShapeClick(nil);
+    dtAnnot: BtnEditClick(nil);
+    dtShape: BtnEditClick(nil);
     dtSeal: BtnSealClick(nil);
     dtSign: BtnSignClick(nil);
   end;

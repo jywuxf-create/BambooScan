@@ -643,12 +643,11 @@ begin
   MakeToolButton(G, 270, 24, 112, 30, '保存当前页…', dtSaveImage);
   MakeToolButton(G, 388, 24, 150, 30, '另存为…（PDF / 图片）', dtExport);
 
-  G := MakeGroup(S, 12, 326, 716, 82, '④ OCR / 盖章与手工签字');
+  G := MakeGroup(S, 12, 326, 716, 82, '④ OCR / 编辑 / 盖章与手工签字');
   MakeToolButton(G, 14, 24, 112, 30, 'OCR识别', dtOCR);
-  MakeToolButton(G, 132, 24, 112, 30, '文字批注', dtAnnot);
-  MakeToolButton(G, 250, 24, 112, 30, '图形划线', dtShape);
-  MakeToolButton(G, 368, 24, 112, 30, '加盖公章', dtSeal);
-  MakeToolButton(G, 486, 24, 112, 30, '手工签字', dtSign);
+  MakeToolButton(G, 132, 24, 150, 30, '编辑（写字/画图）', dtShape);
+  MakeToolButton(G, 288, 24, 112, 30, '加盖公章', dtSeal);
+  MakeToolButton(G, 406, 24, 112, 30, '手工签字', dtSign);
 
   { ---------- 页 5：关于 ---------- }
   S := MakeSheet(FTabs, '关于');

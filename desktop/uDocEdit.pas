@@ -441,7 +441,7 @@ var
   I: TMarkKind;
   K: Integer;
 begin
-  Caption := '图形 / 划线标注 — 直接在页面上添加文字、图形与线条';
+  Caption := '页面编辑 — 写字、画图与划线';
   BorderStyle := bsSizeable;
   BorderIcons := [biSystemMenu, biMinimize, biMaximize];
   Position := poOwnerFormCenter;
