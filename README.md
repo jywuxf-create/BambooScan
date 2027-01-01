@@ -20,7 +20,7 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `desktop\` | Windows 桌面版 Lazarus 工程（`Scanner.lpi`、全部 `u*.pas`、图标/资源、`sample_pages.pdf`）与手机上传网页 `desktop\mobile\index.html` |
+| `desktop\` | Windows 桌面版 Lazarus 工程（`BambooScan.lpi`、全部 `u*.pas`、图标/资源、`sample_pages.pdf`）与手机上传网页 `desktop\mobile\index.html` |
 | `android_flutter\` | 手机端 Flutter 工程（Android/iOS），发布包见 `release\android\` |
 | `harmonyos\` | 手机端鸿蒙 ArkTS 工程，发布包见 `release\harmonyos\` |
 | `release\` | 所有平台发布包，按「平台\版本」分目录，统一命名 `竹子扫描-v1.0.0-<平台>`：`windows\v1.0.0\`（`竹子扫描-v1.0.0-win64-安装程序.exe`、`竹子扫描-v1.0.0-win64\`、`竹子扫描-v1.0.0-win64.zip`）、`android\v1.0.0\`（`竹子扫描-v1.0.0-android.apk`）、`harmonyos\v1.0.0\`（`竹子扫描-v1.0.0-harmonyos-unsigned.hap`） |
@@ -30,21 +30,21 @@
 
 ## 打开与编译（桌面版）
 
-- 用 Lazarus 4.8 打开 `desktop\Scanner.lpi`，按 F9 运行；
-- 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\desktop\Scanner.lpi`；
-- 可执行文件：`desktop\lib\x86_64-win64\Scanner.exe`；
-- 程序图标为 `icon.ico`（7 种尺寸 16/24/32/48/64/128/256 的 32 位 BMP/DIB 帧）：LCL 的 `TIcon` 读取 ICO 时，只有宽高字段为 0（256px）的帧才按 PNG 解析，其余尺寸若存为 PNG 会被当作 DIB 读取并弹出 “Bitmap with unknown compression” 启动错误，因此各尺寸帧都保存为 DIB；`ScannerIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `ScannerIcon.res`（`windres -i ScannerIcon.rc -o ScannerIcon.res -O coff --target=pe-x86-64`），再由 `Scanner.lpr` 的 `{$R 'ScannerIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`Scanner.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
-- 单实例运行：`Scanner.lpr` 启动时创建命名互斥体 `Local\BambooScan_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
+- 用 Lazarus 4.8 打开 `desktop\BambooScan.lpi`，按 F9 运行；
+- 命令行编译：`"D:\lazarus\lazbuild.exe" M:\Scanner\desktop\BambooScan.lpi`；
+- 可执行文件：`desktop\lib\x86_64-win64\BambooScan.exe`；
+- 程序图标为 `icon.ico`（7 种尺寸 16/24/32/48/64/128/256 的 32 位 BMP/DIB 帧）：LCL 的 `TIcon` 读取 ICO 时，只有宽高字段为 0（256px）的帧才按 PNG 解析，其余尺寸若存为 PNG 会被当作 DIB 读取并弹出 “Bitmap with unknown compression” 启动错误，因此各尺寸帧都保存为 DIB；`BambooScanIcon.rc` 以 `MAINICON ICON "icon.ico"` 声明图标，用 FPC 自带 `windres` 编译为 `BambooScanIcon.res`（`windres -i BambooScanIcon.rc -o BambooScanIcon.res -O coff --target=pe-x86-64`），再由 `BambooScan.lpr` 的 `{$R 'BambooScanIcon.res'}` 编入 exe；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示该图标（`BambooScan.lpi` 的 `<Icon>` 仅用于 Lazarus 窗体/IDE，不会写入 exe 文件图标）。
+- 单实例运行：`BambooScan.lpr` 启动时创建命名互斥体 `Local\BambooScan_SingleInstance`，同一时间只允许运行一个实例；再次启动时新进程立即退出，并把已运行实例的工作台窗口或主窗口恢复（最小化时 `SW_RESTORE`）并前置到最前。
 
 PDF 输入依赖 `pdfium.dll`，按以下顺序查找：程序同目录 → `D:\Program Files\NAPS2\lib\_win64\pdfium.dll` → `D:\Program Files\PDFgear\pdfium.dll` → PATH。当前发布包 `release\windows\v1.0.0\竹子扫描-v1.0.0-win64\` 与 zip 已附带 x64 `pdfium.dll`（来自 NAPS2，BSD-3-Clause），目标机器无需另装 NAPS2 / PDFgear 即可打开 PDF；加密 PDF 会弹出密码输入框（最多 3 次）。
 
-OCR 已随发布包内置 Tesseract 5.4（Apache-2.0，`tesseract\tesseract.exe` + 26 个必需 DLL + `tesseract\tessdata\chi_sim.traineddata`、`eng.traineddata`，共约 122 MB）：查找顺序为 exe 同目录 `tesseract.exe` → exe 同目录 `tesseract\tesseract.exe`（发布包位置）→ `C:\Program Files\Tesseract-OCR\` → `C:\Program Files (x86)\Tesseract-OCR\` → `D:\Program Files\Tesseract-OCR\` → PATH，目标机器无需另装 Tesseract 即可使用 OCR；若本机已安装 Tesseract 也可直接使用其语言包。打印功能使用 Lazarus 的 `Printer4Lazarus` 包（`Scanner.lpi` 已声明，`uses Printers, PrintersDlgs`），在 Windows 上调用系统已安装的打印机驱动。
+OCR 已随发布包内置 Tesseract 5.4（Apache-2.0，`tesseract\tesseract.exe` + 26 个必需 DLL + `tesseract\tessdata\chi_sim.traineddata`、`eng.traineddata`，共约 122 MB）：查找顺序为 exe 同目录 `tesseract.exe` → exe 同目录 `tesseract\tesseract.exe`（发布包位置）→ `C:\Program Files\Tesseract-OCR\` → `C:\Program Files (x86)\Tesseract-OCR\` → `D:\Program Files\Tesseract-OCR\` → PATH，目标机器无需另装 Tesseract 即可使用 OCR；若本机已安装 Tesseract 也可直接使用其语言包。打印功能使用 Lazarus 的 `Printer4Lazarus` 包（`BambooScan.lpi` 已声明，`uses Printers, PrintersDlgs`），在 Windows 上调用系统已安装的打印机驱动。
 
 ## 模块划分
 
 | 文件 | 职责 |
 | --- | --- |
-| `Scanner.lpr` | 程序入口 |
+| `BambooScan.lpr` | 程序入口 |
 | `uMainForm.pas / .lfm` | 主界面（双视图）：顶部导航与「归档库 / 工作台 / 打印 / 设置 / 多端输入 / 批量处理 / 导入扫描件 / 保存并归档」**手机 App 风格图标按钮**（`TIconButton`：圆角图标块 + 居中文字，矢量自绘图标，悬停与选中高亮）；**归档库首页**（左侧自绘分类栏、自绘文档卡片网格：封面缩略图/标题/彩色分类标签/页数/归档日期，支持打开编辑、移动分类、删除、打开文件夹、新建分类、更改归档位置）；**工作台**（左侧页面列表 + 全宽 `TPaintBox` 画布预览与缩放/滚轮，画布上方提供蓝色胶囊「一键处理」按钮（对当前页按设置中心的一键处理方式自动校正）、5 个彩色图标按钮（OCR识别 / 文字批注 / 图形划线 / 加盖公章 / 手工签字）与「编辑模式」下拉切换 浏览 / 拖四角（透视）/ 拖曲线（展平）；原右侧「处理与归档」与「⑤ OCR 与智能处理」整块面板已移除，校正、画布纠错、保存导出、OCR 识别、添加批注、图形划线、加盖公章、手工签字等操作统一整合到「设置中心 → 文档工具箱」，打印位于顶栏；顶栏/设置中心「加盖公章」「手工签字」打开 PDFQFZ 风格公章/签字对话框，设置参数、预览并应用到当前文档或导出 PDF）；**工作台弹窗**：点顶栏「工作台」弹出可缩放、可最大化的独立窗口 `FWorkForm`（1300×852，内含原工作台 `PageWork` 画布，顶部单行统一工具条：校直/矫正（自动检测、校直当前页、透视拉正、纸张展平、旋转 90°/180°、前后对比、重置本页、去四边背景、一键处理）｜保存（保存并归档、保存 PDF、保存当前页、另存为…）｜编辑/盖章（OCR识别、文字批注、图形划线、加盖公章、手工签字、二次校正）与右侧缩放按钮、右下文档信息，底部状态栏），关闭弹窗回到归档库首页，再点「工作台」恢复；文件拖放与命令行参数打开、自动转正、启动读取设置中心配置 |
 | `uArchive.pas` | 归档库：`归档\<分类>\<标题>_v<版本>_<日期>.pdf` 保存（如 `JDgW20261217-1_v1_20261231.pdf`，同标题再次归档版本号递增）、封面缩略图 `.thumbs\<id>.png`、`library.ini`（UTF-8）元数据读写（含版本号 `Version` 与归档日期 `SavedDate`）、按关键词建议分类、新建/移动分类、删除归档、`archive.ini` 记录归档根目录 |
 | `uPageModel.pas` | `TScanPage`（原图、四角、倾角、矫正结果）、`TScanDocument`（多页容器） |
@@ -89,7 +89,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 - **归档库（首页）**：左侧为分类筛选（全部 / 证明 / 合同 / 发票 / 证件 / 其他，以及自己新建的分类，并显示各类文档数量；「全部」对应右侧标题「全部文档」），底部有「＋ 新建分类」「更改归档位置…」；右侧为文档卡片网格，每张卡片显示首页封面缩略图、标题、彩色分类标签、页数与归档日期。单击选中，双击或点「打开编辑」进入工作台继续微调；「移动分类…」把文档移到其他分类文件夹；「删除」同时删除 PDF、封面与记录；「打开文件夹」在资源管理器中打开该分类目录。空库或空分类有操作提示。
 - **工作台**：左侧页面列表（自绘条目），右侧为占满剩余宽度的画布预览区（顶部栏显示文件名与页码，左侧依次为 5 个彩色图标按钮：`OCR识别`（蓝）、`文字批注`（橙）、`图形划线`（绿）、`加盖公章`（红）、`手工签字`（紫蓝）；右侧有「一键处理」图标按钮（金色实心星芒：大四角星 + 小星 + 光点，位于弹窗工具条第一行「校直/矫正」组末尾，一键完成当前文档全部页面的自动转正、四角检测、去倾斜、展平与去背景等步骤，步骤由设置中心配置）、缩放按钮（`-` / 适应 / `+`；已移除「编辑模式」下拉与拖四角/拖曲线交互）。原右侧「处理与归档」「⑤ OCR 与智能处理」整块面板已去掉，其功能全部整合进「设置中心 → 文档工具箱」：① 校正当前页（自动检测、校直当前页、透视拉正、纸张展平、一键校正、仅去四边背景）；② 画布与纠错（顺转 90°、旋转 180°、前后对比、重置本页）；③ 保存与归档（一键校正并归档、保存为 PDF…、保存当前页…、另存为…）；④ OCR / 盖章与手工签字（OCR识别、文字批注、图形划线、加盖公章、手工签字）。点顶栏「工作台」时以独立弹窗（`FWorkForm`，可缩放、可最大化，顶部两行分组工具条：校直/矫正与编辑/盖章签字/保存）展示上述工作台，关闭弹窗回到归档库首页。
-- 导入入口：顶栏「＋ 导入扫描件」（可多选 PDF/图片一次合并为多页文档）、「多端输入」（电脑摄像头 / 手机 Wi‑Fi / 蓝牙接收，见下节）、菜单「文件 → 导入图片文件夹」、直接把文件/文件夹拖进窗口，或命令行 `Scanner.exe <PDF/图片/文件夹>` 启动即打开。
+- 导入入口：顶栏「＋ 导入扫描件」（可多选 PDF/图片一次合并为多页文档）、「多端输入」（电脑摄像头 / 手机 Wi‑Fi / 蓝牙接收，见下节）、菜单「文件 → 导入图片文件夹」、直接把文件/文件夹拖进窗口，或命令行 `BambooScan.exe <PDF/图片/文件夹>` 启动即打开。
 - 顶栏「打印」：把当前文档发送到系统默认打印机（`Printer4Lazarus`，`TPrintDialog` 可选择打印机与页码范围；每页按可打印区域四周留 4% 边距等比缩放居中，打印的是已校正/已加批注/已盖章后的页面图像）。
 
 **保存并归档流程**：在工作台点右上角「保存并归档」（或「设置中心 → 文档工具箱」点「一键校正并归档」）→ 对尚未校正的页面自动执行 一键校正（自动四角 → 旋转校直 → 曲率检测与展平，显示进度）→ 弹出「保存并归档」对话框：标题默认为来源文件名，分类按文件名/路径关键词自动预选，可下拉选择也可直接输入新分类名 → 确认后保存并返回归档库，自动选中新归档的卡片。归档后的目录结构：
@@ -172,15 +172,15 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ## 多端输入（电脑摄像头 / 手机 Wi‑Fi / 蓝牙）
 
-主窗口顶栏「多端输入」按钮（或 `Scanner.exe --phone` 启动即打开窗口并启动手机服务；`Scanner.exe --camera` 启动直接打开摄像头窗口）提供三类外部输入，所有来源统一走同一条管线：读取图片 → 自动转正 → 四角检测 → 透视拉正 / 去倾斜 / 展平 → 加入当前文档（尚未打开文档时新建），完成后切到「工作台」并提示，可继续微调或保存归档。默认摄像头设备、拍照目录、蓝牙接收目录与自动接收开关、以及一键处理步骤均可在顶栏「设置」的「设置中心」中配置（见下文「设置中心」）。
+主窗口顶栏「多端输入」按钮（或 `BambooScan.exe --phone` 启动即打开窗口并启动手机服务；`BambooScan.exe --camera` 启动直接打开摄像头窗口）提供三类外部输入，所有来源统一走同一条管线：读取图片 → 自动转正 → 四角检测 → 透视拉正 / 去倾斜 / 展平 → 加入当前文档（尚未打开文档时新建），完成后切到「工作台」并提示，可继续微调或保存归档。默认摄像头设备、拍照目录、蓝牙接收目录与自动接收开关、以及一键处理步骤均可在顶栏「设置」的「设置中心」中配置（见下文「设置中心」）。
 
 1. **电脑摄像头（内置 / USB 摄像头）**：在「多端输入」窗口点「打开摄像头…」，摄像头窗口列出检测到的设备（可在下拉框切换）并实时预览；点「拍照并导入工作台」将当前画面保存为 `<exe目录>\camera_captures\camera_yyyymmdd_hhnnss_zzz.bmp` 并自动导入、校正，窗口保持打开可连续拍摄多页；「分辨率设置…」调用摄像头驱动的视频格式对话框（如选 1920×1080）；「刷新」重新枚举并重连。部分驱动的 VfW 接口连接时会弹出系统「视频源」窗口，选择视频设备/输入并点「确定」即可；检测不到摄像头或连接失败时会有提示（可外接 USB 摄像头，或改用手机拍照）。
-2. **手机 / 平板（同一 Wi‑Fi，浏览器拍照上传）**：窗口显示本机局域网地址（如 `http://192.168.1.101:8790/`，自动优选 WLAN/私有网段地址）及「复制地址」；手机连接**同一个 Wi‑Fi / 局域网**后用浏览器打开该地址（页面随程序放在 `mobile\index.html`，无需外网）；手机页面支持「📷 拍照扫描」（后置摄像头 `capture=environment`，也可「🖼 从相册选择」/ 桌面浏览器选文件）→ 拖动四角或「重新裁边」→「透视拉正」→「发送到电脑」（JPEG，`POST /upload`），可连续「继续扫描下一张」。电脑端每 0.8s 检查上传队列，状态栏提示「已接收手机扫描 N 张并自动校正」，窗口状态显示「服务运行中 · 已接收 N 张」。上传原件保留在 `<exe目录>\phone_uploads\phone_yyyymmdd_hhnnss_NNN.ext`（JPEG/PNG/BMP 魔数校验，单张 ≤30MB）。局域网内任何带浏览器的设备（另一台电脑、平板）打开该地址都能作为输入端。若手机打不开页面，请在 Windows 防火墙允许 `Scanner.exe` 的专用网络入站（8790 端口），并确认路由器未开启 AP 隔离。`GET /status` 返回 `{"ok":true,"received":N}`。
+2. **手机 / 平板（同一 Wi‑Fi，浏览器拍照上传）**：窗口显示本机局域网地址（如 `http://192.168.1.101:8790/`，自动优选 WLAN/私有网段地址）及「复制地址」；手机连接**同一个 Wi‑Fi / 局域网**后用浏览器打开该地址（页面随程序放在 `mobile\index.html`，无需外网）；手机页面支持「📷 拍照扫描」（后置摄像头 `capture=environment`，也可「🖼 从相册选择」/ 桌面浏览器选文件）→ 拖动四角或「重新裁边」→「透视拉正」→「发送到电脑」（JPEG，`POST /upload`），可连续「继续扫描下一张」。电脑端每 0.8s 检查上传队列，状态栏提示「已接收手机扫描 N 张并自动校正」，窗口状态显示「服务运行中 · 已接收 N 张」。上传原件保留在 `<exe目录>\phone_uploads\phone_yyyymmdd_hhnnss_NNN.ext`（JPEG/PNG/BMP 魔数校验，单张 ≤30MB）。局域网内任何带浏览器的设备（另一台电脑、平板）打开该地址都能作为输入端。若手机打不开页面，请在 Windows 防火墙允许 `BambooScan.exe` 的专用网络入站（8790 端口），并确认路由器未开启 AP 隔离。`GET /status` 返回 `{"ok":true,"received":N}`。
 3. **蓝牙接收（手机「分享 → 蓝牙」发送到电脑）**：程序启动时自动监视蓝牙接收文件夹，默认 `文档\Bluetooth Exchange Folder`（不存在时创建；也自动识别已有的 `文档\Bluetooth` 等目录）；手机通过 Windows「设置 → 蓝牙和设备 → 通过蓝牙发送或接收文件」配对并接收（PC 端点「接收文件」，手机「分享 → 蓝牙」选本电脑发送）后，新出现的图片文件在大小稳定（约 2~3 秒）后自动导入、校正并提示「已接收蓝牙 / 文件夹传入的 N 张图片并自动校正」。窗口内显示当前监视目录及已导入张数，可「选择文件夹…」改到实际接收位置（如「文档」「下载」，记录在 `<exe目录>\input.ini` 的 `[bluetooth] Dir=`），也可「打开」该文件夹。选择/启动时会快照已有文件，只自动导入之后新到的图片，不会把文件夹里原有照片一次性导入。
 
 若需要原生 App（APK/ipa），当前 `mobile\index.html` 已按移动端 WEB 应用实现，可用 Capacitor / Cordova / WebView 壳直接打包为 APP，只需保持 `POST /upload`（`Content-Type: image/*` + 图片二进制）与 `GET /status` 两个接口即可与电脑端互通。
 
-实测记录：`Scanner.exe sample_pages.pdf --phone` 启动 3 页文档后，向蓝牙接收文件夹放入新图片，状态栏显示「已接收蓝牙 / 文件夹传入的 1 张图片并自动校正（当前共 4 页）」、页面列表新增 `bt_new_006.bmp`；随后向 `http://127.0.0.1:8790/upload` 上传图片返回 `{"ok":true,"received":1}`，状态栏变为「已接收手机扫描 1 张并自动校正（当前共 5 页）」、页面列表新增 `phone_...bmp`，进程保持响应。电脑摄像头：`--camera` 启动可正常枚举并显示「电脑摄像头扫描」窗口（本机测试环境为虚拟 WDM 摄像头，枚举到 `Microsoft WDM Image Capture (Win32)` 并弹出系统「视频源」选择框，连接未成功，故真实预览/拍照未在本机验证；拍照后的导入/校正走与蓝牙/手机相同的已验证管线）。
+实测记录：`BambooScan.exe sample_pages.pdf --phone` 启动 3 页文档后，向蓝牙接收文件夹放入新图片，状态栏显示「已接收蓝牙 / 文件夹传入的 1 张图片并自动校正（当前共 4 页）」、页面列表新增 `bt_new_006.bmp`；随后向 `http://127.0.0.1:8790/upload` 上传图片返回 `{"ok":true,"received":1}`，状态栏变为「已接收手机扫描 1 张并自动校正（当前共 5 页）」、页面列表新增 `phone_...bmp`，进程保持响应。电脑摄像头：`--camera` 启动可正常枚举并显示「电脑摄像头扫描」窗口（本机测试环境为虚拟 WDM 摄像头，枚举到 `Microsoft WDM Image Capture (Win32)` 并弹出系统「视频源」选择框，连接未成功，故真实预览/拍照未在本机验证；拍照后的导入/校正走与蓝牙/手机相同的已验证管线）。
 
 ## 合同/文字页展平算法扩展
 
@@ -204,7 +204,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **`<程序目录>\input.ini`**：`[bluetooth] Dir / Enabled`（兼容原多端输入窗口的蓝牙接收文件夹与自动导入开关）。
 - 原工作台右侧「处理与归档」「⑤ OCR 与智能处理」整块面板已移除，工作台仅保留页面列表、全宽画布与工具按钮；原面板全部按钮整合到页签「文档工具箱」，点击时通过 `TDocToolEvent` 回调主窗口的 `SettingsToolAction` 执行，模态窗口保持打开，结果实时反映到主窗口画布。
 - **关于页**：显示软件图标与名称、软件版本 `v1.0.0`、作者「日尧」、QQ `32803929`（可点「复制」）、邮箱 `32802929@qq.com`（可点「复制」，复制结果显示在下方）；右侧「赞助支持」区显示二维码（内置二维码可扫描，内容为致谢与联系方式；将图片命名为 `sponsor_qr.png` 或 `sponsor_qr.jpg` 放到 exe 同目录后重新打开本页即显示自定义收款码）。菜单栏「关于」同步显示版本、作者、QQ、邮箱。
-- 实测：启动 `Scanner.exe sample_pages.pdf` 后工作台右侧面板不再出现、画布占满剩余宽度；点击顶栏「设置」打开四页签设置中心（页 1 显示输出目录/归档库位置/线程数/合并选项，页 2 摄像头下拉检测到 `1. Microsoft WDM Image Capture (Win32)`，页 3 显示一键处理 6 个开关与默认校正方式下拉，页 4 文档工具箱四组按钮布局完整）；在「文档工具箱」点击「旋转 180°」并取消关闭后主窗口当前页已倒置，点击「一键校正」后主界面状态更新，证明工具箱操作实时作用于当前页；将 `settings.ini` 写入 `Mode=1` 重启后页 3 默认校正方式下拉预选「透视矫正（四角拉正）」，配置启动即生效。
+- 实测：启动 `BambooScan.exe sample_pages.pdf` 后工作台右侧面板不再出现、画布占满剩余宽度；点击顶栏「设置」打开四页签设置中心（页 1 显示输出目录/归档库位置/线程数/合并选项，页 2 摄像头下拉检测到 `1. Microsoft WDM Image Capture (Win32)`，页 3 显示一键处理 6 个开关与默认校正方式下拉，页 4 文档工具箱四组按钮布局完整）；在「文档工具箱」点击「旋转 180°」并取消关闭后主窗口当前页已倒置，点击「一键校正」后主界面状态更新，证明工具箱操作实时作用于当前页；将 `settings.ini` 写入 `Mode=1` 重启后页 3 默认校正方式下拉预选「透视矫正（四角拉正）」，配置启动即生效。
 - 摄像头默认设备与蓝牙开关经设置中心保存后，打开摄像头/多端输入窗口时优先连接所选设备；蓝牙自动接收关闭后定时器停止扫描新文件。
 
 ## 稳定性修复（2026-12-31）
@@ -223,7 +223,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **文档卡片**：圆角 24 + 柔和阴影 + 封面区圆角底，悬停描边高亮，选中蓝底 + 2px 蓝边 + 右上角圆形对勾徽标；分类标签为圆角胶囊，缩略图带边框。
 - **工作台**：页面列表自绘行（左侧 24×24 页码徽标 + 名称，选中蓝底白徽标，悬停浅底）；工具条改为两行分组（校直/矫正 | 保存 | 编辑/盖章，第二行图像滤镜与去阴影），底部细线与分组竖线分隔，图标按钮统一放大并保留金色星芒「一键处理」。
 - **对话框统一**：设置中心、保存并归档、新建分类、多端输入、OCR 结果、公章/骑缝章、手工签字、手写签名板内全部原生 `TButton` 替换为 `TFlatButton`（保存设置 / 归档 / 加盖公章 / 使用此签名等主按钮为实心蓝，取消等为白底描边，「删除」为红字危险样式，禁用按钮灰显）；所有模态对话框支持 Enter 触发默认按钮、Esc 取消。
-- **验证**：编译通过（`desktop\lib\x86_64-win64\Scanner.exe`），逐项截图核对主页空状态、工作台（含预览与两行工具条）、设置中心、公章对话框、保存并归档对话框、归档成功后的归档库首页（含选中卡片徽标与数量胶囊）、Esc 关闭对话框均正常；滚轮缩放、切换视图、打开工作台等功能回归无异常。
+- **验证**：编译通过（`desktop\lib\x86_64-win64\BambooScan.exe`），逐项截图核对主页空状态、工作台（含预览与两行工具条）、设置中心、公章对话框、保存并归档对话框、归档成功后的归档库首页（含选中卡片徽标与数量胶囊）、Esc 关闭对话框均正常；滚轮缩放、切换视图、打开工作台等功能回归无异常。
 ## 工作台二次校正、发票归档打印与关于页（2026-12-31）
 
 ### 工作台精简与二次处理
@@ -247,7 +247,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 ### 设置中心「关于」页
 
 - 设置中心新增第五页签「关于」：显示软件图标与名称、软件版本 `v1.0.0`、作者「日尧」、QQ `32803929`、邮箱 `32802929@qq.com`（QQ 与邮箱右侧均有「复制」按钮，复制成功提示显示在下方）、赞助二维码与说明。
-- 赞助二维码默认使用内置图片（`sponsor_qr.png`，微信收款码，中心头像已替换为 竹子扫描 软件图标，可用微信扫一扫），也支持在 `Scanner.exe` 同目录放置 `sponsor_qr.png` 或 `sponsor_qr.jpg` 替换为自己的收款码，重新打开「关于」页生效。
+- 赞助二维码默认使用内置图片（`sponsor_qr.png`，微信收款码，中心头像已替换为 竹子扫描 软件图标，可用微信扫一扫），也支持在 `BambooScan.exe` 同目录放置 `sponsor_qr.png` 或 `sponsor_qr.jpg` 替换为自己的收款码，重新打开「关于」页生效。
 
 ## 已知限制
 
@@ -268,11 +268,11 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ## 近期更新（2026-12-30）
 
-- **exe 文件图标**：新增 `ScannerIcon.rc` 与 `ScannerIcon.res`，以 `MAINICON` 资源把 `icon.ico` 编入 `Scanner.exe`；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示蓝底文档 + 绿色对勾图标。
-- **单实例运行**：`Scanner.lpr` 在 Windows 下用命名互斥体 `Local\BambooScan_SingleInstance` 限制同一时间只运行一个实例；再次启动时新进程直接退出，并通过 `FindWindowW` 找到已运行实例的工作台窗口或主窗口，最小化时自动恢复并前置到最前（`SetForegroundWindow`）。
+- **exe 文件图标**：新增 `BambooScanIcon.rc` 与 `BambooScanIcon.res`，以 `MAINICON` 资源把 `icon.ico` 编入 `BambooScan.exe`；资源管理器中的 exe 文件图标、窗口标题栏与任务栏均显示蓝底文档 + 绿色对勾图标。
+- **单实例运行**：`BambooScan.lpr` 在 Windows 下用命名互斥体 `Local\BambooScan_SingleInstance` 限制同一时间只运行一个实例；再次启动时新进程直接退出，并通过 `FindWindowW` 找到已运行实例的工作台窗口或主窗口，最小化时自动恢复并前置到最前（`SetForegroundWindow`）。
 - **印章 / 签字边缘去蓝边**：`uSeal.pas` 的 `LoadStampMaster` 去白底后新增色相判定（`HueDeg` / `HueDiffDeg`），剔除半透明异色彩边并清除 ClearType 彩边，保留同色相粉色过渡边与蓝色签字笔迹；文字批注、图形文字、印章日期等绘制改用 `fqAntialiased`，消除红色印章文字周围的浅蓝晕边。
 - **工作台工具条合并为单行**：`Strip` 高度由 112 改为 86，校直/矫正 10 个按钮 + 保存 4 个按钮 + 编辑/盖章 5 个彩色按钮与二次校正全部排在同一行，右侧为缩放按钮（图标按钮文字字号调整为 -10）；`WorkStripResize` 统一重置分组标签、按钮与缩放位置，避免缩放/移动后错位；最小窗口宽度提升为 1240。
-- **验证**：编译 `desktop\lib\x86_64-win64\Scanner.exe` 通过；红章/签字样本去底后无蓝边；连续启动第二、第三个实例均立即退出且首个实例窗口前置/恢复；exe 文件图标与截图核对单行工具条完整无重叠。
+- **验证**：编译 `desktop\lib\x86_64-win64\BambooScan.exe` 通过；红章/签字样本去底后无蓝边；连续启动第二、第三个实例均立即退出且首个实例窗口前置/恢复；exe 文件图标与截图核对单行工具条完整无重叠。
 
 - **赞助二维码改用微信收款码**：`uSponsorQr.pas` 内置二维码替换为作者微信收款码（605×605，`sponsor_qr.png`），中心头像换成 竹子扫描 软件图标（`icon.ico` 256px 帧，白底居中，按原头像区域替换以保持可扫）；「关于」页提示文案更新为「微信扫一扫，感谢您的赞助支持」。
 
@@ -287,7 +287,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 - **启动与错误体验**：命令行传入的文档延迟到主窗口显示后打开；不存在的文件给出「文件不存在」提示；打开失败与未处理异常写入程序目录 `BambooScan.log`。
 - **界面修复**：修复设置中心「文档工具箱」②「二次校正」说明文字超出分组被截断；保存并归档对话框「归档位置」字号缩小，避免长路径被截断。
 - **OCR 引擎随包内置**：`release\windows\v1.0.0\竹子扫描-v1.0.0-win64\tesseract\` 内置 Tesseract 5.4（`tesseract.exe` + 26 个必需 DLL + `tessdata\chi_sim.traineddata`、`eng.traineddata`、`configs` 等，约 122 MB，已剔除培训工具 exe、文档与 ICU 等 25 个未使用 DLL），`FindTesseract` 直接命中 exe 同目录 `tesseract\tesseract.exe` 并使用其 `tessdata`；`RunTesseract` 将 `--tessdata-dir` 移到输出配置 `tsv` 之前，消除「read_params_file: Can't open --tessdata-dir」告警。目标机器无需安装 Tesseract。
-- **验证**：`desktop\lib\x86_64-win64\Scanner.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
+- **验证**：`desktop\lib\x86_64-win64\BambooScan.exe` 编译通过；实测 release 包打开 `sample_pages.pdf`、设置中心/关于页/二维码放大、自定义 `[about]` 信息、非阻塞保存对话框与「OCR 智能识别」按钮、手机上传令牌（无令牌拒绝、带令牌 200 并自动导入）、损坏/不存在文件提示与日志写入、随包 `tesseract.exe --version`/`--list-langs`（chi_sim、eng）及实际图片 OCR 生成 TSV（psm 6 / psm 3 均退出码 0）。
 
 ## 工作台分组调整（2027-01-01）
 
@@ -297,7 +297,7 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 
 ## 应用图标（紫竹主题，2027-01-01）
 
-- 全平台统一为「紫竹」图标：深紫渐变底 + 紫黑立体竹竿与竹节 + 翠绿渐变竹叶 + 香槟金扫描取景角，主图标 1024px，覆盖 Windows `icon.ico`（7 帧 DIB）与 `ScannerIcon.res`、Android mipmap、iOS `AppIcon.appiconset`、HarmonyOS `app_icon.png`。
+- 全平台统一为「紫竹」图标：深紫渐变底 + 紫黑立体竹竿与竹节 + 翠绿渐变竹叶 + 香槟金扫描取景角，主图标 1024px，覆盖 Windows `icon.ico`（7 帧 DIB）与 `BambooScanIcon.res`、Android mipmap、iOS `AppIcon.appiconset`、HarmonyOS `app_icon.png`。
 - 生成脚本 `_tools\make_bamboo_icon.ps1` 支持 `-Theme green|purple` 与 `-PreviewOnly`（仅输出 `_tools\icon_build\` 预览，不覆盖平台图标）；默认 `green`，当前发布包采用 `purple`。
 - 顶栏去掉重复的软件名与副标题（软件名已在 Windows 标题栏显示），只保留从 `MAINICON` 加载的紫竹图标紧接「归档库 / 工作台」导航；左侧标题明确为「分类筛选」（筛选归档库内文档，与顶栏视图切换不同），首项简化为「全部」，避免与右侧「全部文档（N）」重复。
 
@@ -310,14 +310,14 @@ uExporter（逐页 PNG，或合并为多页 PDF）
 ## 开源发布（Gitee 码云 / GitCode / AtomGit / GitHub）
 
 - 仓库已提供 `.gitignore`（排除 `lib/`、`release/`、`_tools/` 编译与临时输出、本地配置与用户数据，以及 `*.pdf` 和用户扫描图片，不上传任何个人文档）与 MIT `LICENSE`。
-- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `zhuziscan`），可用网页「上传文件」上传源码文件（`desktop\Scanner.lpi`、`desktop\Scanner.lpr`、`desktop\u*.pas`、`desktop\uMainForm.lfm`、`desktop\Scanner.res`、`desktop\icon.ico`、`desktop\ScannerIcon.rc`、`desktop\ScannerIcon.res`、`desktop\mobile\index.html`、`desktop\sponsor_qr.png`、`README.md`、`LICENSE`、`.gitignore`），或安装 Git 后执行：
+- 中国大陆访问推荐 **Gitee（码云）**：注册并完成实名认证后新建公开仓库（如 `BambooScan`），可用网页「上传文件」上传源码文件（`desktop\BambooScan.lpi`、`desktop\BambooScan.lpr`、`desktop\u*.pas`、`desktop\uMainForm.lfm`、`desktop\BambooScan.res`、`desktop\icon.ico`、`desktop\BambooScanIcon.rc`、`desktop\BambooScanIcon.res`、`desktop\mobile\index.html`、`desktop\sponsor_qr.png`、`README.md`、`LICENSE`、`.gitignore`），或安装 Git 后执行：
 
   ```
   git init
   git add .
   git commit -m "竹子扫描 v1.0.0"
   git branch -M main
-  git remote add origin https://gitee.com/<你的用户名>/zhuziscan.git
+  git remote add origin https://gitee.com/<你的用户名>/BambooScan.git
   git push -u origin main
   ```
 

@@ -1,4 +1,4 @@
-program Scanner;
+program BambooScan;
 
 {$mode objfpc}{$H+}
 
@@ -8,7 +8,7 @@ uses
   ;
 
 {$R *.res}
-{$R 'ScannerIcon.res'}
+{$R 'BambooScanIcon.res'}
 
 {$IFDEF MSWINDOWS}
 const

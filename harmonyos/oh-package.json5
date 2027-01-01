@@ -1,6 +1,6 @@
 {
   "modelVersion": "6.0.0",
-  "name": "zhuziscan",
+  "name": "bambooscan",
   "version": "1.0.0",
   "description": "竹子扫描 扫描校直 HarmonyOS 版",
   "main": "",
