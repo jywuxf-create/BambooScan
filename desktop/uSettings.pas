@@ -634,7 +634,7 @@ begin
   MakeToolButton(G, 142, 24, 120, 30, '旋转 180°', dtRotate180);
   MakeToolButton(G, 270, 24, 120, 30, '前后对比', dtCompare);
   MakeToolButton(G, 398, 24, 120, 30, '重置本页', dtReset);
-  L := MakeLabel(G, 534, 20, 174, 44, '二次校正：继续去倾斜 / 展平；批量用顶栏「一键处理」', False, True);
+  L := MakeLabel(G, 534, 20, 174, 44, '重复点「一键校正」可在当前结果上继续去倾斜 / 展平精修', False, True);
   L.WordWrap := True;
 
   G := MakeGroup(S, 12, 236, 716, 82, '③ 保存与归档');

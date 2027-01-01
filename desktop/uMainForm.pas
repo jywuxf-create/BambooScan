@@ -117,7 +117,6 @@ type
     procedure BtnPerspectiveClick(Sender: TObject);
     procedure BtnRemoveBgClick(Sender: TObject);
     procedure BtnResetClick(Sender: TObject);
-    procedure BtnRefineClick(Sender: TObject);
     procedure BtnRotate180Click(Sender: TObject);
     procedure BtnRotate90Click(Sender: TObject);
     procedure BtnSaveImageClick(Sender: TObject);
@@ -208,7 +207,6 @@ type
     FPickMode: Integer;
     FPickBtn: TIconButton;
     { 工作台弹窗：把 PageWork 整体搬入可缩放窗口 }
-    BtnRefine: TIconButton;
     FWorkForm: TForm;
     FWorkStatus: TStatusBar;
     FWorkStrip: TPanel;
@@ -2297,7 +2295,6 @@ begin
     FBtnWSign.SetBounds(1038, 6, 44, 50);
     FBtnQuickFix.SetBounds(491, 6, 44, 50);
   end;
-  if BtnRefine <> nil then BtnRefine.SetBounds(539, 6, 44, 50);
 end;
 
 procedure TMainForm.BuildWorkForm;
@@ -2467,19 +2464,6 @@ begin
   AddIconBtn('去四边背景', ikBg, 435, 6, 54, TTeal, ITeal, HTeal, @BtnRemoveBgClick);
   AddIconBtn('一键处理', ikAutoFix, 491, 6, 44, AGold, clWhite, AGoldHot,
     @BtnAutoFixClick, True);
-  BtnRefine := TIconButton.Create(Self);
-  BtnRefine.Parent := Strip;
-  BtnRefine.Icon := ikAutoFix;
-  BtnRefine.Caption := '二次校正';
-  BtnRefine.Layout := ilTop;
-  BtnRefine.SetBounds(539, 6, 44, 50);
-  BtnRefine.BackColor := clWhite;
-  BtnRefine.TileColor := TBlue;
-  BtnRefine.IconColor := IBlue;
-  BtnRefine.HotTileColor := HBlue;
-  BtnRefine.ActiveTileColor := IBlue;
-  BtnRefine.ActiveIconColor := clWhite;
-  BtnRefine.OnClick := @BtnRefineClick;
 
   L := TLabel.Create(Strip);
   L.Parent := Strip;
@@ -4791,7 +4775,7 @@ begin
   end;
 end;
 
-{ 校正相关按钮（均在当前结果上继续处理，支持二次校正） }
+{ 校正相关按钮（均在当前结果上继续处理，可重复点击精修） }
 
 procedure TMainForm.AutoRotateDoc(ADoc: TScanDocument);
 var
@@ -5025,7 +5009,7 @@ begin
   begin
     P.SkewAngle := Angle;
     if Assigned(P.Corrected) then
-      SetStatus(Format('自动检测到残余倾斜角 %.2f°（点「校直当前页」或「二次校正」按该角度继续校正）', [Angle]))
+      SetStatus(Format('自动检测到残余倾斜角 %.2f°（点「校直当前页」或再次点「一键处理」按该角度继续校正）', [Angle]))
     else
       SetStatus(Format('自动检测到倾斜角 %.2f°（点「校直当前页」将自动按该角度去倾斜）', [Angle]));
   end
@@ -5538,59 +5522,7 @@ begin
   if DidChange = 0 then
     SetStatus(Format('一键处理：共 %d 页，均已在当前结果上处理且无明显残余倾斜', [Total]))
   else
-    SetStatus(Format('一键处理完成：共处理 %d 页（本次修正 %d 页，对所有页面生效）；可点「二次校正」继续精修',
-      [Total, DidChange]));
-end;
-
-procedure TMainForm.BtnRefineClick(Sender: TObject);
-var
-  I, Total, DidChange: Integer;
-  P: TScanPage;
-  A, Sag: Double;
-begin
-  if FDoc.PageCount = 0 then
-  begin
-    ShowMessage('请先打开 PDF、图片或图片文件夹');
-    Exit;
-  end;
-  CancelCanvasPick;
-  ReadSettings;
-  Total := 0;
-  DidChange := 0;
-  ProgressBar.Max := FDoc.PageCount;
-  ProgressBar.Position := 0;
-  Self.Cursor := crHourGlass;
-  try
-    try
-      for I := 0 to FDoc.PageCount - 1 do
-      begin
-        P := FDoc[I];
-        if P.Image = nil then Continue;
-        Inc(Total);
-        SetStatus(Format('二次校正 %d/%d：正在精修第 %d 页…', [I + 1, FDoc.PageCount, I + 1]));
-        ProgressBar.Position := I + 1;
-        Application.ProcessMessages;
-        if RefinePage(P, A, Sag) then Inc(DidChange);
-      end;
-    finally
-      Self.Cursor := crDefault;
-      ProgressBar.Position := 0;
-    end;
-  except
-    on E: Exception do
-    begin
-      Self.Cursor := crDefault;
-      SetStatus('二次校正失败：' + E.Message);
-      ShowMessage('二次校正失败：' + E.Message);
-      Exit;
-    end;
-  end;
-  FCompareMode := False;
-  ShowCurrentPage;
-  if DidChange = 0 then
-    SetStatus('二次校正：所有页面已基本平直，未检测到可继续校正的残余倾斜或弯曲')
-  else
-    SetStatus(Format('二次校正完成：共 %d 页，其中 %d 页已进一步修正（可再次点击继续精修）',
+    SetStatus(Format('一键处理完成：共处理 %d 页（本次修正 %d 页，对所有页面生效）；效果不满意可再次点「一键处理」或单独点「校直当前页」「透视拉正」「纸张展平」',
       [Total, DidChange]));
 end;
 
